@@ -52,7 +52,8 @@ struct MediaMetadata: Sendable, Equatable {
                 else { continue }
                 let shown = size.applying(transform)
                 metadata.pixelSize = CGSize(width: abs(shown.width), height: abs(shown.height))
-                metadata.frameRate = rate > 0 ? Double(rate) : nil
+                // Files can hold anything, and a huge value would crash the rounding that shows it.
+                metadata.frameRate = rate > 0 && rate < 1e4 ? Double(rate) : nil
                 metadata.isHDR = traits.contains(.containsHDRVideo)
             case .audio:
                 guard metadata.audio == nil, let formats = try? await track.load(.formatDescriptions),
@@ -62,7 +63,7 @@ struct MediaMetadata: Sendable, Equatable {
                 continue
             }
         }
-        metadata.duration = duration.seconds.isFinite && duration.seconds > 0 ? duration.seconds : nil
+        metadata.duration = duration.seconds > 0 && duration.seconds < 1e9 ? duration.seconds : nil
         return metadata.isEmpty ? nil : metadata
     }
 

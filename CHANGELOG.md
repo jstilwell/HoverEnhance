@@ -8,6 +8,12 @@ All notable changes to this project will be documented in this file.
 
 - The About window's email link goes to contact@hoverenhance.com.
 
+### Fixed
+
+- A web page can no longer crash the app with a specially made image address.
+- A GitHub issue with a very long or unusual description no longer holds up every other preview.
+- A video file that claims an absurd length or frame rate no longer crashes the app when its Finder card shows.
+
 ## 0.11.1 - 11-20-2026
 
 ### Fixed

@@ -120,7 +120,7 @@ enum ImageRules {
     private static func letterboxd(_ url: URL) -> [URL] {
         guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return [] }
         let path = components.percentEncodedPath
-        guard let match = path.firstMatch(of: /-0-(\d+)-0-(\d+)-crop\.(jpg|png)$/),
+        guard let match = path.firstMatch(of: /-0-(\d{1,4})-0-(\d{1,4})-crop\.(jpg|png)$/),
               let width = Int(match.1), let height = Int(match.2),
               width * 3 == height * 2, width < 1000 else { return [] }
         components.percentEncodedPath = path.replacingCharacters(in: match.range, with: "-0-1000-0-1500-crop.\(match.3)")

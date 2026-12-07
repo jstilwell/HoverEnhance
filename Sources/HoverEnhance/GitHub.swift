@@ -221,7 +221,8 @@ enum GitHub {
     /// The start of a Markdown description as plain text: without HTML comments (often a template's), images,
     /// and markup, its lines run together.
     static func excerpt(of body: String, limit: Int = 300) -> String {
-        var text = body.replacing(/<!--[\s\S]*?-->/, with: "")
+        // Only the start is kept, and these patterns slow down sharply on long, unusual text.
+        var text = String(body.prefix(4_000)).replacing(/<!--[\s\S]*?(?:-->|\z)/, with: "")
         text = text.replacing(/!\[[^\]]*\]\([^)]*\)/, with: "")
         text = text.replacing(/<[^>]+>/, with: "")
         text = text.replacing(/\[([^\]]*)\]\([^)]*\)/) { String($0.1) }
