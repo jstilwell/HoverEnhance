@@ -52,8 +52,7 @@ struct PirateWeather: WeatherSource {
                 // An hour at so many millimeters an hour, of liquid water.
                 precipitation: JSON.double(hour["precipIntensity"]), pressure: JSON.double(hour["pressure"]))
         }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
+        let calendar = Calendar.gregorian(in: timeZone)
         report.daily = points("daily").compactMap { day -> WeatherReport.Day? in
             guard let time = JSON.double(day["time"]), let high = JSON.double(day["temperatureMax"] ?? day["temperatureHigh"]),
                   let low = JSON.double(day["temperatureMin"] ?? day["temperatureLow"]) else { return nil }

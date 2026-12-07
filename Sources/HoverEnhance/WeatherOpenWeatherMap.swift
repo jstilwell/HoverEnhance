@@ -78,8 +78,7 @@ struct OpenWeatherMap: WeatherSource {
     /// weather, and the day's chance and amount of rain. A last day with only a few steps left is dropped.
     private static func days(from steps: [(hour: WeatherReport.Hour, high: Double, low: Double)], timeZone: TimeZone, sun: [String: Any]?,
                              today: Date) -> [WeatherReport.Day] {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
+        let calendar = Calendar.gregorian(in: timeZone)
         let byDay = Dictionary(grouping: steps) { calendar.startOfDay(for: $0.hour.time) }
         let startOfToday = calendar.startOfDay(for: today)
         return byDay.keys.sorted().compactMap { day -> WeatherReport.Day? in

@@ -35,7 +35,7 @@ private struct RepoCard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 // GitHub draws organizations' avatars square, and people's round.
-                Avatar(url: repo.avatar, size: 20, square: repo.isOrganization)
+                Avatar(url: repo.avatar, size: 20, placeholder: GitHubTheme.topic, square: repo.isOrganization)
                 Text(repo.fullName).font(.system(size: 15, weight: .semibold)).foregroundStyle(GitHubTheme.accent).lineLimit(1)
                 if repo.isArchived {
                     Badge(text: "Public archive", color: GitHubTheme.attention)
@@ -75,7 +75,7 @@ private struct RepoCard: View {
                     Label(license, systemImage: "scalemass")
                 }
                 if let pushed = repo.pushed {
-                    Label(GitHubFormat.age(pushed), systemImage: "clock").help("Last pushed to").lineLimit(1)
+                    Label(pushed.age(style: .short), systemImage: "clock").help("Last pushed to").lineLimit(1)
                 }
             }
             .font(.system(size: 12))
@@ -94,7 +94,7 @@ private struct IssueCard: View {
                 Text(issue.repo)
                 Text(verbatim: "#\(issue.number)")
                 if let created = issue.created {
-                    Text("· \(GitHubFormat.age(created))")
+                    Text("· \(created.age(style: .short))")
                 }
             }
             .font(.system(size: 12))
@@ -133,7 +133,7 @@ private struct IssueCard: View {
                     .background(stateColor, in: Capsule())
                 if let author = issue.author {
                     HStack(spacing: 5) {
-                        Avatar(url: issue.avatar, size: 16, square: false)
+                        Avatar(url: issue.avatar, size: 16, placeholder: GitHubTheme.topic)
                         Text(author).lineLimit(1)
                     }
                 }
@@ -223,21 +223,6 @@ private struct Badge: View {
     }
 }
 
-private struct Avatar: View {
-    let url: URL?
-    let size: CGFloat
-    let square: Bool
-
-    var body: some View {
-        CardImage(url: url) {
-            GitHubTheme.topic
-        }
-        .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: square ? size / 5 : size / 2))
-        .accessibilityHidden(true)
-    }
-}
-
 /// Lays its children out in rows, wrapping to a new row when one is full.
 private struct FlowRow: Layout {
     var spacing: CGFloat
@@ -299,19 +284,12 @@ enum GitHubTheme {
             "Swift": 0xF05138, "TypeScript": 0x3178C6, "Vue": 0x41B883, "Zig": 0xEC915C,
         ]
         let hex = colors[language] ?? 0x8B949E
-        return Color(red: Double(hex >> 16 & 0xFF) / 255, green: Double(hex >> 8 & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
+        return Color(hex: hex)
     }
 }
 
 /// Counts the way GitHub writes them: "999", "1.2k", "70.5k".
 enum GitHubFormat {
-    /// "39 min. ago", short enough for a line of numbers.
-    static func age(_ date: Date, relativeTo now: Date = .now) -> String {
-        let formatter = RelativeDateTimeFormatter()
-        formatter.unitsStyle = .short
-        return formatter.localizedString(for: min(date, now), relativeTo: now)
-    }
-
     static func count(_ number: Int) -> String {
         guard number >= 1000 else { return "\(number)" }
         let thousands = Double(number) / 1000

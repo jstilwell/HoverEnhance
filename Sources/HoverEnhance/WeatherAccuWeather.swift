@@ -98,8 +98,7 @@ struct AccuWeather: WeatherSource {
 
         let forecast = try JSON.object(daily)
         report.summary = ((forecast["Headline"] as? [String: Any])?["Text"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
+        let calendar = Calendar.gregorian(in: timeZone)
         let days = (forecast["DailyForecasts"] as? [[String: Any]]) ?? []
         report.daily = days.compactMap { entry -> WeatherReport.Day? in
             guard let time = JSON.double(entry["EpochDate"]), let range = entry["Temperature"] as? [String: Any],

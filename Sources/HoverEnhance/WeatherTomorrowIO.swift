@@ -26,8 +26,7 @@ struct TomorrowIO: WeatherSource {
                 return (time, values)
             }
         }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
+        let calendar = Calendar.gregorian(in: timeZone)
 
         // Days run 6 am to 6 am, stamped with the 6 am that starts them.
         let daily = entries("daily").compactMap { time, values -> WeatherReport.Day? in

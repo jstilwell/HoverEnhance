@@ -93,8 +93,7 @@ struct OpenMeteo: WeatherSource {
         }
 
         if let daily = json["daily"] as? [String: Any] {
-            var calendar = Calendar(identifier: .gregorian)
-            calendar.timeZone = timeZone
+            let calendar = Calendar.gregorian(in: timeZone)
             let times = JSON.doubles(daily["time"]), codes = JSON.doubles(daily["weather_code"])
             let highs = JSON.doubles(daily["temperature_2m_max"]), lows = JSON.doubles(daily["temperature_2m_min"])
             let chances = JSON.doubles(daily["precipitation_probability_max"]), amounts = JSON.doubles(daily["precipitation_sum"])

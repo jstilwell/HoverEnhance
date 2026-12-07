@@ -104,11 +104,7 @@ private struct WeatherDashboard: View {
 struct WeatherTimes {
     let timeZone: TimeZone
 
-    var calendar: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        return calendar
-    }
+    var calendar: Calendar { .gregorian(in: timeZone) }
 
     private func formatter(_ template: String) -> DateFormatter {
         let formatter = DateFormatter()

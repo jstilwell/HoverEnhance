@@ -36,8 +36,7 @@ struct WeatherAPIcom: WeatherSource {
             cloudCover: JSON.double(now["cloud"])
         ))
 
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
+        let calendar = Calendar.gregorian(in: timeZone)
         let days = ((json["forecast"] as? [String: Any])?["forecastday"] as? [[String: Any]]) ?? []
         report.hourly = days.flatMap { ($0["hour"] as? [[String: Any]]) ?? [] }.compactMap { hour -> WeatherReport.Hour? in
             guard let time = JSON.double(hour["time_epoch"]), let temperature = JSON.double(hour["temp_c"]) else { return nil }
