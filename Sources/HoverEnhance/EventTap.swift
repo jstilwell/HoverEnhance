@@ -28,6 +28,15 @@ struct ScrollInput: Sendable {
     }
 }
 
+extension ScrollInput {
+    init?(_ event: CGEvent) {
+        guard let scroll = NSEvent(cgEvent: event) else { return nil }
+        self.init(dx: scroll.scrollingDeltaX, dy: scroll.scrollingDeltaY,
+                  isPrecise: scroll.hasPreciseScrollingDeltas, isMomentum: scroll.momentumPhase != [],
+                  isInverted: scroll.isDirectionInvertedFromDevice, location: event.location)
+    }
+}
+
 /// Turns scrolling into whole steps: a wheel notch is one step; trackpad travel adds up to one per
 /// `distance` points.
 struct StepAccumulator {
@@ -49,13 +58,14 @@ struct StepAccumulator {
     }
 }
 
-/// While enabled, offers every scroll-wheel event to `handler`, which can act on it and swallow it so
-/// the page underneath doesn't scroll. Swallowing events takes an active event tap, which
-/// Accessibility access allows.
+/// While enabled, offers every event of one type to `handler`, which can act on it and swallow it so the
+/// app underneath doesn't get it: scrolling a preview mustn't scroll the page, nor ⌘C on one copy the
+/// page's selection. Swallowing events takes an active event tap, which Accessibility access allows.
 @MainActor
-final class ScrollTap {
+final class EventTap {
+    let type: CGEventType
     /// Return true to swallow the event.
-    var handler: ((ScrollInput) -> Bool)?
+    var handler: ((CGEvent) -> Bool)?
     var isEnabled = false {
         didSet {
             guard isEnabled != oldValue else { return }
@@ -66,20 +76,27 @@ final class ScrollTap {
 
     private var port: CFMachPort?
 
+    init(_ type: CGEventType) {
+        self.type = type
+    }
+
     private func install() {
         guard port == nil else { return }
         let callback: CGEventTapCallBack = { _, type, event, userInfo in
             guard let userInfo else { return Unmanaged.passUnretained(event) }
-            let tap = Unmanaged<ScrollTap>.fromOpaque(userInfo).takeUnretainedValue()
+            let tap = Unmanaged<EventTap>.fromOpaque(userInfo).takeUnretainedValue()
             // The tap's run loop source is on the main run loop.
             let swallow = MainActor.assumeIsolated { tap.shouldSwallow(type, event) }
             return swallow ? nil : Unmanaged.passUnretained(event)
         }
         guard let port = CGEvent.tapCreate(
             tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
-            eventsOfInterest: CGEventMask(1 << CGEventType.scrollWheel.rawValue),
+            eventsOfInterest: CGEventMask(1 << type.rawValue),
             callback: callback, userInfo: Unmanaged.passUnretained(self).toOpaque()
-        ) else { return }
+        ) else {
+            log.error("couldn't watch for events of type \(self.type.rawValue)")
+            return
+        }
         CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, port, 0), .commonModes)
         self.port = port
     }
@@ -89,11 +106,7 @@ final class ScrollTap {
             if isEnabled, let port { CGEvent.tapEnable(tap: port, enable: true) }
             return false
         }
-        guard isEnabled, type == .scrollWheel, let handler, let scroll = NSEvent(cgEvent: event) else { return false }
-        return handler(ScrollInput(
-            dx: scroll.scrollingDeltaX, dy: scroll.scrollingDeltaY,
-            isPrecise: scroll.hasPreciseScrollingDeltas, isMomentum: scroll.momentumPhase != [],
-            isInverted: scroll.isDirectionInvertedFromDevice, location: event.location
-        ))
+        guard isEnabled, type == self.type, let handler else { return false }
+        return handler(event)
     }
 }
