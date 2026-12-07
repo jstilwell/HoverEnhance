@@ -35,12 +35,12 @@ struct FileUser: Sendable, Equatable, Identifiable {
 /// Finds who's using a file or folder, and quits them.
 enum FileUsers {
     /// Everyone using the item at `url`, apart from `ownPID`. Asks every app about its windows and looks
-    /// through every process's open files, which takes a few hundred milliseconds. Both run as child
-    /// tasks, so a card that goes away cancels them, and each stops between its steps.
+    /// through every process's open files, which takes a few hundred milliseconds. Both run at once, and a
+    /// card that goes away stops them between their steps.
     static func find(_ url: URL, excluding ownPID: pid_t = getpid()) async -> [FileUser] {
         let path = FileCard.path(of: url)
-        async let windows = appsShowing(path)
-        async let holders = processesUsing(path)
+        async let windows = offPool { appsShowing(path, isCancelled: $0) }
+        async let holders = offPool { processesUsing(path, isCancelled: $0) }
         var uses = await holders
         for (pid, use) in await windows { uses[pid] = min(uses[pid] ?? use, use) }
         guard !Task.isCancelled else { return [] }
@@ -49,6 +49,19 @@ enum FileUsers {
         return uses.map { FileUser(pid: $0.key, started: startTime(of: $0.key), name: name(of: $0.key), executable: executable(of: $0.key),
                                    use: $0.value) }
             .sorted { ($0.use, $0.name.lowercased(), $0.pid) < ($1.use, $1.name.lowercased(), $1.pid) }
+    }
+
+    /// Runs `work` on a global queue: its calls block for hundreds of milliseconds, which would hold one of
+    /// the few threads all of Swift's tasks share. `work` is told once the task is cancelled.
+    private static func offPool<T: Sendable>(_ work: @escaping @Sendable (_ isCancelled: @escaping @Sendable () -> Bool) -> T) async -> T {
+        let cancelled = OSAllocatedUnfairLock(initialState: false)
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                DispatchQueue.global(qos: .userInitiated).async { continuation.resume(returning: work { cancelled.withLock { $0 } }) }
+            }
+        } onCancel: {
+            cancelled.withLock { $0 = true }
+        }
     }
 
     /// The app at `path` (an .app bundle), if it's running.
@@ -62,8 +75,8 @@ enum FileUsers {
 
     /// Apps with a window whose document is `path`. Document apps such as Preview and TextEdit read a
     /// file and close it, so only their windows tell that it's open.
-    private static func appsShowing(_ path: String) -> [pid_t: FileUser.Use] {
-        guard !Task.isCancelled else { return [:] }
+    private static func appsShowing(_ path: String, isCancelled: () -> Bool) -> [pid_t: FileUser.Use] {
+        guard !isCancelled() else { return [:] }
         let target = canonical(path)
         let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.map(\.processIdentifier)
         let found = OSAllocatedUnfairLock<[pid_t: FileUser.Use]>(initialState: [:])
@@ -86,8 +99,8 @@ enum FileUsers {
     /// Processes with `path` open, mapped, or as their working folder; for a volume other than the
     /// startup disk, those with anything open on it. None for the startup disk: most processes work in
     /// "/" and never leave, which says nothing about the disk.
-    private static func processesUsing(_ path: String) -> [pid_t: FileUser.Use] {
-        guard !Task.isCancelled else { return [:] }
+    private static func processesUsing(_ path: String, isCancelled: () -> Bool) -> [pid_t: FileUser.Use] {
+        guard !isCancelled() else { return [:] }
         let values = try? URL(filePath: path).resourceValues(forKeys: [.isDirectoryKey, .isVolumeKey, .volumeIsRootFileSystemKey])
         if values?.isVolume == true, values?.volumeIsRootFileSystem == true { return [:] }
         let isVolume = values?.isVolume == true && values?.volumeIsRootFileSystem != true
@@ -103,7 +116,7 @@ enum FileUsers {
 
         var uses: [pid_t: FileUser.Use] = [:]
         for pid in pids.prefix(Int(bytes) / MemoryLayout<pid_t>.size) where pid > 0 {
-            if Task.isCancelled { return [:] }
+            if isCancelled() { return [:] }
             if isVolume {
                 uses[pid] = .onVolume
             } else if isFolder, workingFolder(of: pid).map({ $0.dev == UInt32(bitPattern: info.st_dev) && $0.inode == info.st_ino }) == true {

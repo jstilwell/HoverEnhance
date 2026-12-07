@@ -21,6 +21,12 @@ All notable changes to this project will be documented in this file.
 - Saving a picture the app can't identify keeps the address's extension only if it names a picture or video, so a file like run.command can't land in Downloads.
 - Cards from Wikipedia and GitHub only load pictures from, and open links to, the web.
 - When GitHub's hourly allowance for lookups runs out, GitHub links show that the lookup failed instead of showing nothing.
+- Resting on several apps in a row in Finder no longer queues a signature check for each one, so the app you're on gets its check sooner and nothing keeps reading your disk after you move on.
+- When the weather is set to your Mac's location and it can't be found, the popup says so and offers Try Again, instead of asking you to pick the setting you already chose.
+- The Network popup shows your connection on an IPv6-only network instead of saying you're not connected.
+- The Network popup no longer shows the last network's public IP after you join another whose router has the same address.
+- The Network popup's copy checkmark clears after a moment, as a file card's does.
+- When a weather provider says your lookups are used up or turns down your key, the popup waits a minute before asking again instead of spending more on every hover.
 
 ## 0.11.1 - 11-20-2026
 

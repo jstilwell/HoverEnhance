@@ -211,7 +211,8 @@ enum NetworkReader {
         guard let store = SCDynamicStoreCreate(nil, "HoverEnhance" as CFString, nil, nil) else { return snapshot }
         func value(_ key: String) -> [String: Any]? { SCDynamicStoreCopyValue(store, key as CFString) as? [String: Any] }
 
-        let global = value("State:/Network/Global/IPv4")
+        // An IPv6-only network has no IPv4 entry; its IPv6 one names the interface and router the same way.
+        let global = value("State:/Network/Global/IPv4") ?? value("State:/Network/Global/IPv6")
         var primaryName = global?["PrimaryInterface"] as? String
         snapshot.addresses.router = global?["Router"] as? String
         if let name = primaryName, isTunnel(name) {

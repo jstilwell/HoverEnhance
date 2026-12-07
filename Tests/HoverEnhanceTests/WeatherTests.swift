@@ -431,12 +431,15 @@ private final class FixtureHTTP: WeatherHTTP, @unchecked Sendable {
     private let lock = NSLock()
     private(set) var requests: [URL] = []
     var failNWS = false
+    /// What the forecast providers answer with instead of their fixtures.
+    var providerError: WeatherError?
     var nwsAnswer = Data(#"{"features":[]}"#.utf8)
 
     func data(for request: URLRequest) async throws(WeatherError) -> Data {
         guard let url = request.url else { throw .unreadable }
         lock.withLock { requests.append(url) }
         do {
+            if let providerError, url.host() != "api.weather.gov" { throw providerError }
             switch url.host() {
             case "api.open-meteo.com": return try fixture("open-meteo-forecast")
             case "air-quality-api.open-meteo.com": return try fixture("open-meteo-air")
@@ -471,6 +474,22 @@ struct WeatherServiceTests {
         #expect(http.requests.count == 3)
         #expect(http.requests.contains { $0.host() == "api.weather.gov" })
         #expect(service.kept(.openMeteo, at: newYork) != nil)
+    }
+
+    @Test func aProvidersNoIsTakenAsTheAnswerForAMinuteForTheSameKey() async {
+        let http = FixtureHTTP()
+        http.providerError = .rateLimited
+        var key = "first"
+        let service = WeatherService(http: http, currentLocation: { () async throws(WeatherError) in throw .noLocation }, key: { _ in key })
+        #expect(await service.report(.weatherAPI, at: newYork, alertsFromNWS: false) == .failure(.rateLimited))
+        #expect(await service.report(.weatherAPI, at: newYork, alertsFromNWS: false) == .failure(.rateLimited))
+        #expect(http.requests.count == 1)
+        // A minute on, or with another key, it's asked again.
+        _ = await service.report(.weatherAPI, at: newYork, alertsFromNWS: false, now: Date().addingTimeInterval(WeatherService.refusedFor + 1))
+        #expect(http.requests.count == 2)
+        key = "second"
+        _ = await service.report(.weatherAPI, at: newYork, alertsFromNWS: false)
+        #expect(http.requests.count == 3)
     }
 
     @Test func alertsFailingDoesntLoseTheForecast() async {
