@@ -224,7 +224,13 @@ private struct CopyRow: View {
         Button {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(value, forType: .string)
-            copied = label + value
+            let id = label + value
+            copied = id
+            // The checkmark goes after a moment, as on file cards.
+            Task {
+                try? await Task.sleep(for: .seconds(1.5))
+                if copied == id { copied = nil }
+            }
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(label)

@@ -84,10 +84,11 @@ final class NetworkPopupModel {
         reader = { snapshot }
     }
 
-    /// What identifies the network for the public address: another router, Wi-Fi network, or VPN
-    /// probably means another address.
+    /// What identifies the network for the public address: another router, Wi-Fi network, VPN, or address
+    /// on it probably means another public address. The address tells apart networks whose routers share
+    /// the usual 192.168.1.1 when the Wi-Fi name is hidden.
     var networkKey: String {
-        [snapshot.primary?.interface, snapshot.addresses.router, snapshot.wifi?.ssid, snapshot.vpnInterface].map { $0 ?? "-" }.joined(separator: "|")
+        [snapshot.primary?.interface, snapshot.addresses.router, snapshot.addresses.ipv4, snapshot.wifi?.ssid, snapshot.vpnInterface].map { $0 ?? "-" }.joined(separator: "|")
     }
 
     /// Reads the network, and the public address if it's kept. Returns once there's something to show.
@@ -157,7 +158,7 @@ final class NetworkPopupModel {
             nameAccess = .notNeeded
             return
         }
-        nameAccess = switch CLLocationManager().authorizationStatus {
+        nameAccess = switch CurrentLocation.shared.status {
         case .notDetermined: .canAsk
         default: .denied
         }

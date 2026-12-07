@@ -20,7 +20,8 @@ struct WeatherPopupView: View {
                 WeatherDashboard(report: report, place: place, isCurrentLocation: model.isCurrentLocation, units: model.units,
                                  hidden: model.hidden, isRefreshing: model.isRefreshing, refreshFailed: model.refreshFailed)
             case .problem(let problem):
-                WeatherProblemView(problem: problem, provider: model.provider, useCurrentLocation: useCurrentLocation,
+                WeatherProblemView(problem: problem, provider: model.provider, isCurrentLocation: model.isCurrentLocation,
+                                   useCurrentLocation: useCurrentLocation,
                                    openSettings: openSettings, retry: retry)
             }
         }
@@ -103,11 +104,7 @@ private struct WeatherDashboard: View {
 struct WeatherTimes {
     let timeZone: TimeZone
 
-    var calendar: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        return calendar
-    }
+    var calendar: Calendar { .gregorian(in: timeZone) }
 
     private func formatter(_ template: String) -> DateFormatter {
         let formatter = DateFormatter()
@@ -696,6 +693,8 @@ private struct Footer: View {
 private struct WeatherProblemView: View {
     let problem: WeatherError
     let provider: WeatherProviderID
+    /// With the location set to where the Mac is, no location means it couldn't be found, not that none is set.
+    let isCurrentLocation: Bool
     let useCurrentLocation: @MainActor () -> Void
     let openSettings: @MainActor () -> Void
     let retry: @MainActor () -> Void
@@ -728,7 +727,7 @@ private struct WeatherProblemView: View {
 
     private var title: String {
         switch problem {
-        case .noLocation: "Where should the weather be for?"
+        case .noLocation: isCurrentLocation ? "Couldn't find where your Mac is" : "Where should the weather be for?"
         case .locationDenied: "Location Services is off for HoverEnhance"
         case .needsKey: "\(provider.name) needs a key"
         case .badKey: "\(provider.name) didn't accept the key"
@@ -740,7 +739,9 @@ private struct WeatherProblemView: View {
 
     private var message: String {
         switch problem {
-        case .noLocation: "Use where your Mac is, or choose a city. Nothing is looked up until you do."
+        case .noLocation: isCurrentLocation
+            ? "Location Services didn't answer in time. Try again, or choose a city instead."
+            : "Use where your Mac is, or choose a city. Nothing is looked up until you do."
         case .locationDenied: "Allow it in System Settings → Privacy & Security → Location Services, or choose a city instead."
         case .needsKey: "Add your\(provider.keyIsFree ? " free" : "") \(provider.name) key in Settings → Weather, or switch to Open-Meteo, which needs none."
         case .badKey: "Check the key in Settings → Weather. A new key can take a little while to start working."
@@ -754,7 +755,11 @@ private struct WeatherProblemView: View {
     @ViewBuilder private var buttons: some View {
         switch problem {
         case .noLocation:
-            Button("Use Current Location", action: useCurrentLocation)
+            if isCurrentLocation {
+                Button("Try Again", action: retry)
+            } else {
+                Button("Use Current Location", action: useCurrentLocation)
+            }
             Button("Choose a City…", action: openSettings)
         case .locationDenied:
             Button("Open Location Settings") {

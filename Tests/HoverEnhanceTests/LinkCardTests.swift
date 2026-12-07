@@ -225,6 +225,10 @@ struct GitHubAnswerTests {
         """
         #expect(GitHub.excerpt(of: body) == "What happened The build fails with swift build on macOS. see logs")
         #expect(GitHub.excerpt(of: String(repeating: "word ", count: 100), limit: 20) == "word word word word…")
+        #expect(GitHub.excerpt(of: "Intro <!-- never closed") == "Intro")
+        // Bodies built to make the patterns crawl still come back at once.
+        #expect(GitHub.excerpt(of: String(repeating: "<!--a", count: 13_000)) == "")
+        #expect(!GitHub.excerpt(of: String(repeating: "[a](", count: 16_000)).isEmpty)
     }
 
     @Test func counts() {

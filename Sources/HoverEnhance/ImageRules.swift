@@ -22,7 +22,7 @@ enum ImageRules {
         }
         switch link.host()?.lowercased() {
         case "imgur.com", "www.imgur.com", "m.imgur.com": return imgurPage(link)
-        case "youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be": return youtubeVideo(link)
+        case "youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be": return Embed.from(link: link).flatMap { $0.site == .youtube ? youtubeThumbnails(videoID: $0.id) : nil } ?? []
         default: return []
         }
     }
@@ -95,22 +95,6 @@ enum ImageRules {
         return youtubeThumbnails(videoID: parts[2])
     }
 
-    /// youtube.com/watch?v=<id>, youtube.com/shorts/<id>, youtu.be/<id>
-    private static func youtubeVideo(_ url: URL) -> [URL] {
-        let parts = url.pathComponents
-        let id: String? = if url.host()?.lowercased() == "youtu.be" {
-            parts.count >= 2 ? parts[1] : nil
-        } else if parts.count >= 2, parts[1] == "watch" {
-            URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "v" }?.value
-        } else if parts.count >= 3, parts[1] == "shorts" {
-            parts[2]
-        } else {
-            nil
-        }
-        guard let id else { return [] }
-        return youtubeThumbnails(videoID: id)
-    }
-
     private static func youtubeThumbnails(videoID id: String) -> [URL] {
         guard id.count == 11 else { return [] }
         return urls("https://i.ytimg.com/vi/\(id)/maxresdefault.jpg", "https://i.ytimg.com/vi/\(id)/hqdefault.jpg")
@@ -120,7 +104,7 @@ enum ImageRules {
     private static func letterboxd(_ url: URL) -> [URL] {
         guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return [] }
         let path = components.percentEncodedPath
-        guard let match = path.firstMatch(of: /-0-(\d+)-0-(\d+)-crop\.(jpg|png)$/),
+        guard let match = path.firstMatch(of: /-0-(\d{1,4})-0-(\d{1,4})-crop\.(jpg|png)$/),
               let width = Int(match.1), let height = Int(match.2),
               width * 3 == height * 2, width < 1000 else { return [] }
         components.percentEncodedPath = path.replacingCharacters(in: match.range, with: "-0-1000-0-1500-crop.\(match.3)")

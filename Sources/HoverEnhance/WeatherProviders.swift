@@ -206,6 +206,15 @@ enum JSON {
     }()
 }
 
+extension Calendar {
+    /// The calendar forecasts are laid out by, in a place's own time zone.
+    static func gregorian(in timeZone: TimeZone) -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        return calendar
+    }
+}
+
 extension URLComponents {
     /// `base` with `items` as its query, for building providers' requests.
     static func request(_ base: String, _ items: [String: String]) -> URLRequest? {

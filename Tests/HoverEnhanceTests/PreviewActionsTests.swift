@@ -53,6 +53,8 @@ struct SavingTests {
         #expect(PreviewActions.fileName(for: URL(string: "https://example.com/")!, type: .png) == "Preview.png")
         #expect(PreviewActions.fileName(for: URL(string: "https://example.com/..hidden.png")!, type: .png) == "hidden.png")
         #expect(PreviewActions.fileName(for: URL(string: "https://example.com/clip")!, type: nil) == "clip")
+        #expect(PreviewActions.fileName(for: URL(string: "https://example.com/logo.svg")!, type: nil) == "logo.svg")
+        #expect(PreviewActions.fileName(for: URL(string: "https://example.com/run.command")!, type: nil) == "run")
         // An address that names the wrong type gets the right one.
         #expect(PreviewActions.fileName(for: URL(string: "https://example.com/photo.png")!, type: .webP) == "photo.webp")
     }

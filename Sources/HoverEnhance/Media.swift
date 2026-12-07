@@ -109,7 +109,7 @@ struct Media: Sendable, Equatable {
     /// Without images and videos anywhere but the web, or nil if nothing is left. Lookups read what
     /// sites answer, and an answer mustn't point HoverEnhance at local files or the local network.
     func webOnly() -> Media? {
-        func isWeb(_ url: URL) -> Bool { ["http", "https"].contains(url.scheme?.lowercased()) && !LocalNetwork.contains(url) }
+        let isWeb = LocalNetwork.isWeb
         let items = items.compactMap { item -> MediaItem? in
             switch item {
             case .image(let urls):

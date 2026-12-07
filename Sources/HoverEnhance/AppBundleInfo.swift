@@ -90,6 +90,8 @@ struct AppBundleInfo: Sendable, Equatable {
         private struct State {
             var known: [String: (seal: Seal, time: Date)] = [:]
             var running: [String: DispatchGroup] = [:]
+            /// The app asked about last. Checks still waiting for any other are dropped: the cursor has moved on.
+            var latest: String?
         }
         private static let state = OSAllocatedUnfairLock(initialState: State())
         private static let lifetime: TimeInterval = 5 * 60
@@ -100,6 +102,7 @@ struct AppBundleInfo: Sendable, Equatable {
             let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
             let key = "\(url.path(percentEncoded: false))@\(modified?.timeIntervalSince1970 ?? 0)"
             let running = state.withLock { current -> DispatchGroup? in
+                current.latest = key
                 current.known = current.known.filter { Date().timeIntervalSince($0.value.time) < lifetime }
                 if current.known[key] != nil { return nil }
                 if let group = current.running[key] { return group }
@@ -107,6 +110,11 @@ struct AppBundleInfo: Sendable, Equatable {
                 group.enter()
                 current.running[key] = group
                 queue.async {
+                    let isWanted = state.withLock { current in
+                        if current.latest != key { current.running[key] = nil }
+                        return current.latest == key
+                    }
+                    guard isWanted else { return group.leave() }
                     let seal = fullCheck(url)
                     state.withLock {
                         $0.known[key] = (seal, Date())

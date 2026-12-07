@@ -164,7 +164,7 @@ enum GitHub {
     }
 
     private static func repo(_ response: RepoResponse) -> GitHubRepo? {
-        guard let url = URL(string: response.html_url) else { return nil }
+        guard let url = URL(string: response.html_url), LocalNetwork.isWeb(url) else { return nil }
         // "NOASSERTION" is a license GitHub couldn't name.
         let license = response.license?.spdx_id.flatMap { $0 == "NOASSERTION" ? nil : $0 }
         return GitHubRepo(
@@ -200,7 +200,7 @@ enum GitHub {
     }
 
     private static func issue(_ response: IssueResponse, repo: String) -> GitHubIssue? {
-        guard let url = URL(string: response.html_url) else { return nil }
+        guard let url = URL(string: response.html_url), LocalNetwork.isWeb(url) else { return nil }
         let isPull = response.pull_request != nil || response.additions != nil || url.pathComponents.contains("pull")
         let merged = response.merged_at ?? response.pull_request?.merged_at
         let state: GitHubIssue.State = switch (response.state, isPull) {
@@ -221,7 +221,8 @@ enum GitHub {
     /// The start of a Markdown description as plain text: without HTML comments (often a template's), images,
     /// and markup, its lines run together.
     static func excerpt(of body: String, limit: Int = 300) -> String {
-        var text = body.replacing(/<!--[\s\S]*?-->/, with: "")
+        // Only the start is kept, and these patterns slow down sharply on long, unusual text.
+        var text = String(body.prefix(4_000)).replacing(/<!--[\s\S]*?(?:-->|\z)/, with: "")
         text = text.replacing(/!\[[^\]]*\]\([^)]*\)/, with: "")
         text = text.replacing(/<[^>]+>/, with: "")
         text = text.replacing(/\[([^\]]*)\]\([^)]*\)/) { String($0.1) }

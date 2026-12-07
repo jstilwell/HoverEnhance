@@ -11,8 +11,10 @@ final class PreviewController {
     private let playback = VideoPlayback()
     private let embeds = EmbedPlayer()
     private let panel = PreviewPanel()
-    private let scrollTap = ScrollTap()
-    private let shortcutTap = ShortcutTap()
+    private let scrollTap = EventTap(.scrollWheel)
+    /// The copy and save shortcuts, on while a preview shows something to copy or save. Every other key goes
+    /// on as it came.
+    private let shortcutTap = EventTap(.keyDown)
     /// The image on screen, for copying and saving it.
     private var shownImage: LoadedImage?
     private var activationObserver: NSObjectProtocol?
@@ -51,10 +53,12 @@ final class PreviewController {
     }
 
     init() {
-        scrollTap.handler = { [weak self] input in self?.scroll(input) ?? false }
-        shortcutTap.shortcuts = { AppSettings.shared.previewShortcuts }
+        scrollTap.handler = { [weak self] event in ScrollInput(event).map { self?.scroll($0) ?? false } ?? false }
         panel.onBarAction = { [weak self] action in self?.perform(action) }
-        shortcutTap.handler = { [weak self] shortcut, isRepeat in self?.perform(shortcut, isRepeat: isRepeat) ?? false }
+        shortcutTap.handler = { [weak self] event in
+            guard let key = NSEvent(cgEvent: event), let shortcut = PreviewShortcut.matching(key, in: AppSettings.shared.previewShortcuts) else { return false }
+            return self?.perform(shortcut, isRepeat: event.getIntegerValueField(.keyboardEventAutorepeat) != 0) ?? false
+        }
         playback.onVolumeChange = { [weak self] level, muted in self?.panel.updateVolume(level: level, muted: muted) }
         activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
@@ -201,10 +205,10 @@ final class PreviewController {
     /// Esc closes any preview. Any other key press in Finder (Space for Quick Look, Return to rename,
     /// typing to find a file) means the card is in the way. Either way it stays closed until the cursor
     /// moves to something else.
-    func keyPressed(isEscape: Bool) {
-        if isEscape {
-            // Esc closes a menu bar item's menu too.
-            menuBarClicks.closed()
+    func keyPressed(_ keyCode: UInt16) {
+        // Esc closes a menu bar item's menu, and so do Return and Enter, choosing what the arrow keys picked.
+        if [53, 36, 76].contains(keyCode) { menuBarClicks.closed() }
+        if keyCode == 53 {
             dismiss()
             return
         }
@@ -347,14 +351,24 @@ final class PreviewController {
         return true
     }
 
-    /// Save As: asks where, starting in the save folder, then calls `save` with the file chosen. The
-    /// panel brings HoverEnhance forward, which ends the preview, and the app that was in front comes
-    /// back once it's done.
+    /// A card that refits the panel whenever its content changes size. SwiftUI is in the middle of layout
+    /// when it says so, so the refit waits until that's done.
+    private func refittingCard<Content: View>(_ content: Content) -> CardHostingView<Content> {
+        let view = CardHostingView(rootView: content)
+        view.onSizeChange = { [weak self, weak view] in
+            Task { @MainActor in if let self, let view { self.panel.refit(view) } }
+        }
+        return view
+    }
+
     /// How a save went: on the preview it was made from, or in the corner of the screen once that's gone.
     private func say(_ text: String, on target: Target) {
         if self.target == target { panel.flash(text) } else { HUD.toast.flash(text) }
     }
 
+    /// Save As: asks where, starting in the save folder, then calls `save` with the file chosen. The
+    /// panel brings HoverEnhance forward, which ends the preview, and the app that was in front comes
+    /// back once it's done.
     private func chooseFile(for url: URL, type: UTType?, then save: @escaping @MainActor (URL) -> Void) {
         let previous = NSWorkspace.shared.frontmostApplication
         let savePanel = NSSavePanel()
@@ -495,7 +509,8 @@ final class PreviewController {
             let model = WeatherPopupModel(settings: settings)
             await model.load()
             guard !Task.isCancelled, self.target == requested else { return false }
-            let view = CardHostingView(rootView: WeatherPopupView(
+            // A newer forecast, or a retry, changes its size.
+            let view = refittingCard(WeatherPopupView(
                 model: model,
                 useCurrentLocation: {
                     AppSettings.shared.weatherLocation = .current
@@ -504,10 +519,6 @@ final class PreviewController {
                 openSettings: { NotificationCenter.default.post(name: .showSettingsTab, object: SettingsTab.weather) },
                 retry: { Task { await model.retry() } }
             ))
-            // A newer forecast, or a retry, changes its size.
-            view.onSizeChange = { [weak self, weak view] in
-                Task { @MainActor in if let self, let view { self.panel.refit(view) } }
-            }
             playback.stop()
             panel.show(view, counter: nil, anchor: requested.anchor, item: item)
             log.info("preview: weather")
@@ -516,14 +527,11 @@ final class PreviewController {
             let model = NetworkPopupModel(settings: settings)
             await model.load()
             guard !Task.isCancelled, self.target == requested else { return false }
-            let view = CardHostingView(rootView: NetworkPopupView(
+            // Wi-Fi joining or leaving, or the public address arriving, changes its size.
+            let view = refittingCard(NetworkPopupView(
                 model: model,
                 openSettings: { NotificationCenter.default.post(name: .showSettingsTab, object: SettingsTab.macOS) }
             ))
-            // Wi-Fi joining or leaving, or the public address arriving, changes its size.
-            view.onSizeChange = { [weak self, weak view] in
-                Task { @MainActor in if let self, let view { self.panel.refit(view) } }
-            }
             playback.stop()
             panel.show(view, counter: nil, anchor: requested.anchor, item: item)
             log.info("preview: network")
@@ -547,11 +555,8 @@ final class PreviewController {
             log.infoPrivateInRelease("preview: GitHub card for \(github.url.absoluteString)")
 
         case .letterboxd(let letterboxd):
-            let card = CardHostingView(rootView: LetterboxdCardView(card: letterboxd))
             // Showing a review's spoilers changes its size.
-            card.onSizeChange = { [weak self, weak card] in
-                Task { @MainActor in if let self, let card { self.panel.refit(card) } }
-            }
+            let card = refittingCard(LetterboxdCardView(card: letterboxd))
             playback.stop()
             panel.show(card, counter: counter, anchor: requested.anchor)
             log.infoPrivateInRelease("preview: Letterboxd card for \(letterboxd.url.absoluteString)")
@@ -574,12 +579,8 @@ final class PreviewController {
                 break
             }
             guard !Task.isCancelled, self.target == requested else { return false }
-            let view = CardHostingView(rootView: FileCardView(card: card))
             // The list of apps using the file fills in after the card appears.
-            view.onSizeChange = { [weak self, weak view] in
-                // SwiftUI is in the middle of layout here; refit once it's done.
-                Task { @MainActor in if let self, let view { self.panel.refit(view) } }
-            }
+            let view = refittingCard(FileCardView(card: card))
             playback.stop()
             panel.show(view, counter: counter, anchor: requested.anchor)
             log.infoPrivateInRelease("preview: file card for \(url.path(percentEncoded: false))")
@@ -657,11 +658,8 @@ final class PreviewController {
             self.transport = transport
             content = .audio(artwork: artwork, transport: transport)
         }
-        let view = CardHostingView(rootView: FileMediaCardView(card: card, content: content, layout: layout, mediaSize: mediaSize))
         // The list of apps using the file fills in after the card appears.
-        view.onSizeChange = { [weak self, weak view] in
-            Task { @MainActor in if let self, let view { self.panel.refit(view) } }
-        }
+        let view = refittingCard(FileMediaCardView(card: card, content: content, layout: layout, mediaSize: mediaSize))
         if kind != .video { playback.stop() }
         panel.show(view, counter: counter, anchor: requested.anchor)
 

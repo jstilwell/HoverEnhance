@@ -186,7 +186,7 @@ struct YouTubeWatchPageTests {
         #expect(YouTubeFormat.count(630, locale: us) == "630")
         #expect(YouTubeFormat.count(1_640_000, locale: us) == "1.6M")
         let now = Date(timeIntervalSince1970: 1_791_841_947)
-        #expect(YouTubeFormat.age(Date(timeIntervalSince1970: 1_688_107_978), relativeTo: now, locale: us) == "3 years ago")
+        #expect(Date(timeIntervalSince1970: 1_688_107_978).age(relativeTo: now, locale: us) == "3 years ago")
         #expect(YouTubeFormat.length(369) == "6:09")
     }
 }

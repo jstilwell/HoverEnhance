@@ -144,7 +144,7 @@ struct FileDetails: Sendable, Equatable {
             details.album = attribute(kMDItemAlbum)
         }
         if options.shows(.duration) {
-            details.duration = attribute(kMDItemDurationSeconds).flatMap { (seconds: Double) in seconds > 0 ? seconds : nil }
+            details.duration = attribute(kMDItemDurationSeconds).flatMap { (seconds: Double) in seconds > 0 && seconds < 1e9 ? seconds : nil }
         }
         if options.shows(.pages) { details.pages = attribute(kMDItemNumberOfPages) }
         if options.shows(.whereFrom) {

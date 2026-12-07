@@ -66,8 +66,8 @@ app).
   via `VideoPlayback` (AVPlayer). A spinner stands in for a preview that takes a moment. A small
   click-through notch sits under the cursor and joins it to the preview (`PreviewGeometry`); moving
   off the notch any way but onto the preview ends the hover at once. Clicking, Esc, and switching
-  apps or Spaces end it too, as does scrolling anywhere else. `ScrollTap` (an active event tap)
-  hands scroll events over the notch or preview to the controller and swallows the ones it uses: on
+  apps or Spaces end it too, as does scrolling anywhere else. An `EventTap` (an active event tap)
+  for scrolling hands scroll events over the notch or preview to the controller and swallows the ones it uses: on
   the notch, a video's volume, shown on `VolumeRockerView` above the notch, whose space counts as
   the notch; on the video, its position.
 - In Finder, `FinderItem` finds the hovered item: each one is an element with `AXFilename` and a
@@ -150,7 +150,7 @@ app).
   IMDb, a name that's no member's) is nothing to show, not a failure. Likes are behind the check
   too, and get no card. With cards off, links to them preview as before. The unit tests read
   trimmed pages; `make live` asks the real site, to notice when its pages change.
-- `ShortcutTap`, an active event tap like `ScrollTap`, is on only while a preview shows an image, a
+- A second `EventTap`, for key presses, is on only while a preview shows an image, a
   video from the web, or a card, and looks only for the copy, save, and save-as shortcuts in Settings
   (⌘C, ⌘S, ⇧⌘S to start; `Shortcut.matches` goes by the character a letter key types, so they follow
   the keyboard layout), which it swallows so the app underneath doesn't copy or save too; every other

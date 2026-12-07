@@ -28,7 +28,7 @@ final class AboutWindowController: NSWindowController {
 struct AboutView: View {
     static let website = URL(string: "https://www.hoverenhance.com")!
     static let repository = URL(string: "https://github.com/jstilwell/HoverEnhance")!
-    static let email = "jesse@stilwe.com"
+    static let email = "contact@hoverenhance.com"
 
     /// The app's Info.plist, for its version and copyright.
     var info: [String: Any] = Bundle.main.infoDictionary ?? [:]

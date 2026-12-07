@@ -62,6 +62,8 @@ struct ImageRulesTests {
         #expect(fullSize("\(base)-0-460-0-690-crop.jpg?v=b5a5") == ["\(base)-0-1000-0-1500-crop.jpg?v=b5a5"])
         #expect(fullSize("\(base)-0-1000-0-1500-crop.jpg").isEmpty)
         #expect(fullSize("https://a.ltrbxd.com/resized/sm/upload/backdrop-0-1200-0-675-crop.jpg").isEmpty)
+        // A page can put any number here, and one too big for Int must not crash the app.
+        #expect(fullSize("\(base)-0-9000000000000000000-0-1-crop.jpg").isEmpty)
     }
 
     @Test func directImageLinksAreCandidates() {

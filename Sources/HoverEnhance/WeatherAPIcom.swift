@@ -21,7 +21,6 @@ struct WeatherAPIcom: WeatherSource {
         func speed(_ kph: Any?) -> Double? { JSON.double(kph).map { $0 / 3.6 } }
 
         var report = WeatherReport(provider: .weatherAPI, fetched: fetched, timeZone: timeZone, current: .init(
-            time: JSON.double(now["last_updated_epoch"]).map(Date.init(timeIntervalSince1970:)) ?? fetched,
             condition: condition(JSON.int((now["condition"] as? [String: Any])?["code"])),
             isDay: JSON.int(now["is_day"]) != 0,
             temperature: temperature,
@@ -34,18 +33,16 @@ struct WeatherAPIcom: WeatherSource {
             windDirection: JSON.double(now["wind_degree"]),
             visibility: JSON.double(now["vis_km"]),
             uvIndex: JSON.double(now["uv"]),
-            cloudCover: JSON.double(now["cloud"]),
-            precipitation: JSON.double(now["precip_mm"])
+            cloudCover: JSON.double(now["cloud"])
         ))
 
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
+        let calendar = Calendar.gregorian(in: timeZone)
         let days = ((json["forecast"] as? [String: Any])?["forecastday"] as? [[String: Any]]) ?? []
         report.hourly = days.flatMap { ($0["hour"] as? [[String: Any]]) ?? [] }.compactMap { hour -> WeatherReport.Hour? in
             guard let time = JSON.double(hour["time_epoch"]), let temperature = JSON.double(hour["temp_c"]) else { return nil }
             return WeatherReport.Hour(
                 time: Date(timeIntervalSince1970: time), condition: condition(JSON.int((hour["condition"] as? [String: Any])?["code"])),
-                isDay: JSON.int(hour["is_day"]) != 0, temperature: temperature, feelsLike: JSON.double(hour["feelslike_c"]),
+                isDay: JSON.int(hour["is_day"]) != 0, temperature: temperature,
                 precipitationChance: [JSON.double(hour["chance_of_rain"]), JSON.double(hour["chance_of_snow"])].compactMap { $0 }.max(),
                 precipitation: JSON.double(hour["precip_mm"]), pressure: JSON.double(hour["pressure_mb"]))
         }

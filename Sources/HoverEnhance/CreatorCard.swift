@@ -23,7 +23,7 @@ struct CreatorCardView: View {
                 HStack(spacing: 12) {
                     Button { NSWorkspace.shared.open(channel.url) } label: {
                         HStack(spacing: 12) {
-                            Avatar(url: channel.avatar, size: 40)
+                            Avatar(url: channel.avatar, size: 40, placeholder: YouTubeTheme.tonal)
                             VStack(alignment: .leading, spacing: 2) {
                                 ChannelName(channel: channel, size: 15)
                                 if let subscribers = channel.subscribers {
@@ -92,7 +92,7 @@ private struct AboutBox: View {
     let video: YouTubeVideo
 
     var body: some View {
-        let facts = [video.views.map(YouTubeFormat.views), video.published.map(YouTubeFormat.age), video.category].compactMap { $0 }
+        let facts = [video.views.map(YouTubeFormat.views), video.published.map { $0.age() }, video.category].compactMap { $0 }
         if !facts.isEmpty || !video.description.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 if !facts.isEmpty {
@@ -127,7 +127,7 @@ private struct ChannelHeader: View {
             .clipShape(RoundedRectangle(cornerRadius: 10))
         }
         HStack(alignment: .top, spacing: 14) {
-            Avatar(url: channel.avatar, size: 80)
+            Avatar(url: channel.avatar, size: 80, placeholder: YouTubeTheme.tonal)
             VStack(alignment: .leading, spacing: 4) {
                 ChannelName(channel: channel, size: 20)
                 if !details.isEmpty {
@@ -170,19 +170,6 @@ private struct ChannelName: View {
                     .accessibilityLabel("Verified")
             }
         }
-    }
-}
-
-private struct Avatar: View {
-    let url: URL?
-    let size: CGFloat
-
-    var body: some View {
-        CardImage(url: url) {
-            Circle().fill(YouTubeTheme.tonal)
-        }
-        .frame(width: size, height: size)
-        .clipShape(Circle())
     }
 }
 
@@ -280,17 +267,6 @@ enum YouTubeFormat {
         number == 1 ? "1 view" : "\(count(number)) views"
     }
 
-    /// "3 years ago".
-    static func age(_ date: Date) -> String {
-        age(date, relativeTo: .now)
-    }
-
-    static func age(_ date: Date, relativeTo now: Date, locale: Locale = .current) -> String {
-        let formatter = RelativeDateTimeFormatter()
-        formatter.locale = locale
-        formatter.unitsStyle = .full
-        return formatter.localizedString(for: min(date, now), relativeTo: now)
-    }
 
     static func length(_ seconds: Int) -> String {
         VideoPlayback.clock(Double(seconds))

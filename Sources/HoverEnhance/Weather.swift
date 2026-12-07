@@ -37,7 +37,6 @@ struct WeatherReport: Sendable, Equatable {
     var link: URL?
 
     struct Current: Sendable, Equatable {
-        var time: Date
         var condition: WeatherCondition
         var isDay = true
         var temperature: Double
@@ -59,8 +58,6 @@ struct WeatherReport: Sendable, Equatable {
         var uvIndex: Double?
         /// Percent.
         var cloudCover: Double?
-        /// Millimeters an hour, now.
-        var precipitation: Double?
         /// Degrees warmer than this time yesterday, or colder when negative.
         var changeSinceYesterday: Double?
         /// Millimeters in the last 24 hours.
@@ -78,7 +75,6 @@ struct WeatherReport: Sendable, Equatable {
         var condition: WeatherCondition
         var isDay = true
         var temperature: Double
-        var feelsLike: Double?
         /// Percent.
         var precipitationChance: Double?
         /// Millimeters in the hour.

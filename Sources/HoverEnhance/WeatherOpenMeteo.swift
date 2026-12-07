@@ -7,9 +7,9 @@ struct OpenMeteo: WeatherSource {
         URLComponents.request("https://api.open-meteo.com/v1/forecast", [
             "latitude": String(format: "%.2f", coordinate.latitude),
             "longitude": String(format: "%.2f", coordinate.longitude),
-            "current": "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,cloud_cover,pressure_msl,"
+            "current": "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,cloud_cover,pressure_msl,"
                 + "wind_speed_10m,wind_direction_10m,wind_gusts_10m,dew_point_2m,visibility,uv_index",
-            "hourly": "temperature_2m,apparent_temperature,weather_code,precipitation_probability,precipitation,is_day,pressure_msl",
+            "hourly": "temperature_2m,weather_code,precipitation_probability,precipitation,is_day,pressure_msl",
             "minutely_15": "precipitation",
             "forecast_minutely_15": "8",
             "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,sunrise,sunset,"
@@ -48,12 +48,10 @@ struct OpenMeteo: WeatherSource {
 
     static func report(forecast: Data, air: Data?, at coordinate: Coordinate, timeZone fallback: TimeZone, fetched: Date) throws(WeatherError) -> WeatherReport {
         let json = try JSON.object(forecast)
-        guard let current = json["current"] as? [String: Any], let temperature = JSON.double(current["temperature_2m"]),
-              let time = JSON.double(current["time"]) else { throw .unreadable }
+        guard let current = json["current"] as? [String: Any], let temperature = JSON.double(current["temperature_2m"]) else { throw .unreadable }
         let timeZone = (json["timezone"] as? String).flatMap(TimeZone.init(identifier:)) ?? fallback
 
         var report = WeatherReport(provider: .openMeteo, fetched: fetched, timeZone: timeZone, current: .init(
-            time: Date(timeIntervalSince1970: time),
             condition: condition(JSON.int(current["weather_code"])),
             isDay: JSON.int(current["is_day"]) != 0,
             temperature: temperature,
@@ -66,14 +64,12 @@ struct OpenMeteo: WeatherSource {
             windDirection: JSON.double(current["wind_direction_10m"]),
             visibility: JSON.double(current["visibility"]).map { $0 / 1000 },
             uvIndex: JSON.double(current["uv_index"]),
-            cloudCover: JSON.double(current["cloud_cover"]),
-            // The millimeters over the last interval (a quarter hour), as millimeters an hour.
-            precipitation: JSON.double(current["precipitation"]).map { $0 * 3600 / (JSON.double(current["interval"]).flatMap { $0 > 0 ? $0 : nil } ?? 900) }
+            cloudCover: JSON.double(current["cloud_cover"])
         ))
 
         if let hourly = json["hourly"] as? [String: Any] {
             let times = JSON.doubles(hourly["time"]), temperatures = JSON.doubles(hourly["temperature_2m"])
-            let feels = JSON.doubles(hourly["apparent_temperature"]), codes = JSON.doubles(hourly["weather_code"])
+            let codes = JSON.doubles(hourly["weather_code"])
             let chances = JSON.doubles(hourly["precipitation_probability"]), amounts = JSON.doubles(hourly["precipitation"])
             let days = JSON.doubles(hourly["is_day"]), pressures = JSON.doubles(hourly["pressure_msl"])
             report.hourly = times.indices.compactMap { index -> WeatherReport.Hour? in
@@ -81,7 +77,7 @@ struct OpenMeteo: WeatherSource {
                 // Rain and its chance are for the hour before their time, so an hour's come from the next entry.
                 return WeatherReport.Hour(
                     time: Date(timeIntervalSince1970: time), condition: condition((codes[safe: index] ?? nil).map { Int($0) }),
-                    isDay: (days[safe: index] ?? nil) != 0, temperature: temperature, feelsLike: feels[safe: index] ?? nil,
+                    isDay: (days[safe: index] ?? nil) != 0, temperature: temperature,
                     precipitationChance: chances[safe: index + 1] ?? nil, precipitation: amounts[safe: index + 1] ?? nil,
                     pressure: pressures[safe: index] ?? nil)
             }
@@ -97,8 +93,7 @@ struct OpenMeteo: WeatherSource {
         }
 
         if let daily = json["daily"] as? [String: Any] {
-            var calendar = Calendar(identifier: .gregorian)
-            calendar.timeZone = timeZone
+            let calendar = Calendar.gregorian(in: timeZone)
             let times = JSON.doubles(daily["time"]), codes = JSON.doubles(daily["weather_code"])
             let highs = JSON.doubles(daily["temperature_2m_max"]), lows = JSON.doubles(daily["temperature_2m_min"])
             let chances = JSON.doubles(daily["precipitation_probability_max"]), amounts = JSON.doubles(daily["precipitation_sum"])

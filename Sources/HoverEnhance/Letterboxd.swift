@@ -306,7 +306,7 @@ enum Letterboxd {
 
     /// "PT1H56M" → 116.
     static func minutes(_ duration: String) -> Int? {
-        guard let match = duration.wholeMatch(of: /PT(?:(\d+)H)?(?:(\d+)M)?/), match.1 != nil || match.2 != nil else { return nil }
+        guard let match = duration.wholeMatch(of: /PT(?:(\d{1,4})H)?(?:(\d{1,5})M)?/), match.1 != nil || match.2 != nil else { return nil }
         let total = (match.1.flatMap { Int($0) } ?? 0) * 60 + (match.2.flatMap { Int($0) } ?? 0)
         return total > 0 ? total : nil
     }

@@ -159,7 +159,7 @@ enum YouTube {
 
     /// Reads a channel from its page, which embeds the channel's data as `ytInitialData`.
     static func channel(inPage html: String) -> YouTubeChannel? {
-        guard let data = initialData(inPage: html),
+        guard let data = object(named: "ytInitialData", inPage: html),
               let meta = (data["metadata"] as? [String: Any])?["channelMetadataRenderer"] as? [String: Any],
               let id = meta["externalId"] as? String, let title = meta["title"] as? String else { return nil }
 
@@ -184,10 +184,6 @@ enum YouTube {
             // The check after the name is an icon in its text.
             isVerified: strings(in: header?["title"] ?? [:]).contains { $0.hasPrefix("CHECK_CIRCLE") }
         )
-    }
-
-    static func initialData(inPage html: String) -> [String: Any]? {
-        object(named: "ytInitialData", inPage: html)
     }
 
     /// `var <name> = …` in a page: either a JSON object literal or a JavaScript string holding the JSON.

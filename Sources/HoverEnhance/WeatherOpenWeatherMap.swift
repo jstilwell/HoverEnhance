@@ -36,10 +36,8 @@ struct OpenWeatherMap: WeatherSource {
         let weather = (now["weather"] as? [[String: Any]])?.first
         let wind = now["wind"] as? [String: Any]
         let humidity = JSON.double(main["humidity"])
-        let rain = ((now["rain"] as? [String: Any]).flatMap { JSON.double($0["1h"]) } ?? 0) + ((now["snow"] as? [String: Any]).flatMap { JSON.double($0["1h"]) } ?? 0)
 
         var report = WeatherReport(provider: .openWeatherMap, fetched: fetched, timeZone: timeZone, current: .init(
-            time: Date(timeIntervalSince1970: time),
             condition: condition(JSON.int(weather?["id"])),
             isDay: (weather?["icon"] as? String)?.hasSuffix("n") != true,
             temperature: temperature,
@@ -51,8 +49,7 @@ struct OpenWeatherMap: WeatherSource {
             windGust: JSON.double(wind?["gust"]),
             windDirection: JSON.double(wind?["deg"]),
             visibility: JSON.double(now["visibility"]).map { $0 / 1000 },
-            cloudCover: (now["clouds"] as? [String: Any]).flatMap { JSON.double($0["all"]) },
-            precipitation: rain
+            cloudCover: (now["clouds"] as? [String: Any]).flatMap { JSON.double($0["all"]) }
         ))
 
         // Each step with its own high and low, read together, so a step that's skipped can't shift the rest.
@@ -62,7 +59,7 @@ struct OpenWeatherMap: WeatherSource {
                 + ((step["snow"] as? [String: Any]).flatMap { JSON.double($0["3h"]) } ?? 0)
             let hour = WeatherReport.Hour(
                 time: Date(timeIntervalSince1970: time), condition: condition(JSON.int((step["weather"] as? [[String: Any]])?.first?["id"])),
-                isDay: (step["sys"] as? [String: Any])?["pod"] as? String != "n", temperature: temperature, feelsLike: JSON.double(main["feels_like"]),
+                isDay: (step["sys"] as? [String: Any])?["pod"] as? String != "n", temperature: temperature,
                 precipitationChance: JSON.double(step["pop"]).map { $0 * 100 }, precipitation: amount,
                 pressure: JSON.double(main["sea_level"]) ?? JSON.double(main["pressure"]))
             return (hour, JSON.double(main["temp_max"]) ?? temperature, JSON.double(main["temp_min"]) ?? temperature)
@@ -81,8 +78,7 @@ struct OpenWeatherMap: WeatherSource {
     /// weather, and the day's chance and amount of rain. A last day with only a few steps left is dropped.
     private static func days(from steps: [(hour: WeatherReport.Hour, high: Double, low: Double)], timeZone: TimeZone, sun: [String: Any]?,
                              today: Date) -> [WeatherReport.Day] {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
+        let calendar = Calendar.gregorian(in: timeZone)
         let byDay = Dictionary(grouping: steps) { calendar.startOfDay(for: $0.hour.time) }
         let startOfToday = calendar.startOfDay(for: today)
         return byDay.keys.sorted().compactMap { day -> WeatherReport.Day? in

@@ -115,7 +115,7 @@ private struct ReviewCard: View {
                     Poster(url: review.poster, width: 70)
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 8) {
-                            Avatar(url: review.avatar, size: 24)
+                            Avatar(url: review.avatar, size: 24, placeholder: LetterboxdTheme.raised)
                             Text("\(review.text.isEmpty ? "Diary entry by" : "Review by") \(Text(review.member).fontWeight(.semibold).foregroundStyle(LetterboxdTheme.title))")
                                 .font(.system(size: 12))
                                 .lineLimit(1)
@@ -256,7 +256,7 @@ private struct ListCard: View {
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
-                        Avatar(url: list.avatar, size: 20)
+                        Avatar(url: list.avatar, size: 20, placeholder: LetterboxdTheme.raised)
                         Text("List by \(Text(list.owner).fontWeight(.semibold).foregroundStyle(LetterboxdTheme.title))")
                             .font(.system(size: 12))
                             .lineLimit(1)
@@ -300,7 +300,7 @@ private struct MemberCard: View {
         OpenButton(url: url) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .top, spacing: 14) {
-                    Avatar(url: member.avatar, size: 72)
+                    Avatar(url: member.avatar, size: 72, placeholder: LetterboxdTheme.raised)
                     VStack(alignment: .leading, spacing: 6) {
                         Text(member.name)
                             .font(.system(size: 22, weight: .bold, design: .serif))
@@ -455,33 +455,16 @@ private struct Picture: View {
     }
 }
 
-private struct Avatar: View {
-    let url: URL?
-    let size: CGFloat
-
-    var body: some View {
-        CardImage(url: url) {
-            LetterboxdTheme.raised
-        }
-        .frame(width: size, height: size)
-        .clipShape(Circle())
-        .accessibilityHidden(true)
-    }
-}
-
 /// Letterboxd's colors. The site is dark only.
 enum LetterboxdTheme {
-    static let background = color(0x14181C)
-    static let raised = color(0x2C3440)
-    static let title = color(0xFFFFFF)
-    static let text = color(0xBBCCDD)
-    static let body = color(0x99AABB)
-    static let label = color(0x8899AA)
-    static let muted = color(0x778899)
-    static let stars = color(0x00C030)
-    static let orange = color(0xFF8000)
+    static let background = Color(hex: 0x14181C)
+    static let raised = Color(hex: 0x2C3440)
+    static let title = Color(hex: 0xFFFFFF)
+    static let text = Color(hex: 0xBBCCDD)
+    static let body = Color(hex: 0x99AABB)
+    static let label = Color(hex: 0x8899AA)
+    static let muted = Color(hex: 0x778899)
+    static let stars = Color(hex: 0x00C030)
+    static let orange = Color(hex: 0xFF8000)
 
-    private static func color(_ hex: UInt32) -> Color {
-        Color(red: Double(hex >> 16 & 0xFF) / 255, green: Double(hex >> 8 & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
-    }
 }

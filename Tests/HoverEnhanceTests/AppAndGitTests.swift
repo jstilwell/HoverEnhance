@@ -204,3 +204,22 @@ struct GitRepositoryTests {
         #expect(rows[1].copyText == "git@github.com:a/b.git")
     }
 }
+
+struct WebEngineTests {
+    /// If this breaks, the browser's web content is never switched on and its previews quietly stop.
+    @Test func chromiumAndElectronAreFoundByTheirFrameworks() throws {
+        let scratch = try Scratch()
+        func app(_ name: String, frameworks: [String]) throws -> URL {
+            let bundle = scratch.folder.appending(path: "\(name).app", directoryHint: .isDirectory)
+            for path in frameworks {
+                try FileManager.default.createDirectory(at: bundle.appending(path: "Contents/Frameworks/\(path)"), withIntermediateDirectories: true)
+            }
+            if frameworks.isEmpty { try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: true) }
+            return bundle
+        }
+        #expect(WebEngine(appAt: try app("Chat", frameworks: ["Electron Framework.framework"])) == .electron)
+        #expect(WebEngine(appAt: try app("Browser", frameworks: ["Browser Framework.framework/Helpers"])) == .chromium)
+        #expect(WebEngine(appAt: try app("Plain", frameworks: ["Sparkle.framework"])) == nil)
+        #expect(WebEngine(appAt: try app("Empty", frameworks: [])) == nil)
+    }
+}

@@ -113,6 +113,7 @@ struct LetterboxdPageTests {
         #expect(Letterboxd.minutes("PT45M") == 45)
         #expect(Letterboxd.minutes("PT") == nil)
         #expect(Letterboxd.minutes("1H") == nil)
+        #expect(Letterboxd.minutes("PT999999999999999999H") == nil)
     }
 
     /// A review page, trimmed: the reviewer, the film, their rating, like and date, the review, and its likes.

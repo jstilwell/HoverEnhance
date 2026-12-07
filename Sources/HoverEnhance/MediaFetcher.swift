@@ -269,10 +269,14 @@ actor MediaFetcher {
         return poster
     }
 
-    /// A link GitHub has nothing public for (a private repository, a page that isn't one) and the hour's
-    /// requests running out are nothing to show, not failures. Once out, nothing is asked until the reset.
+    /// A link GitHub has nothing public for (a private repository, a page that isn't one) is nothing to show.
+    /// The hour's requests running out is a failure, so the link doesn't just quietly show nothing. Once
+    /// out, nothing is asked until the reset.
     private func gitHubCard(_ ref: GitHubRef, _ requests: Requests) async -> GitHubCard? {
-        if let until = gitHubLimitedUntil, Date() < until { return nil }
+        if let until = gitHubLimitedUntil, Date() < until {
+            requests.failed = true
+            return nil
+        }
         var request = URLRequest(url: GitHub.apiURL(for: ref))
         GitHub.headers.forEach { request.setValue($1, forHTTPHeaderField: $0) }
         guard let (data, response) = try? await session.data(for: request, delegate: LocalRedirectGuard.shared),
@@ -282,7 +286,7 @@ actor MediaFetcher {
         }
         gitHubLimitedUntil = GitHub.limitedUntil(response)
         if response.statusCode == 200 { return GitHub.card(data, for: ref) }
-        requests.failed = response.statusCode != 404 && gitHubLimitedUntil == nil
+        requests.failed = response.statusCode != 404
         return nil
     }
 

@@ -42,8 +42,10 @@ final class CurrentLocation: NSObject, CLLocationManagerDelegate {
         manager.desiredAccuracy = kCLLocationAccuracyKilometer
     }
 
+    var status: CLAuthorizationStatus { manager.authorizationStatus }
+
     var isDenied: Bool {
-        [.denied, .restricted].contains(manager.authorizationStatus)
+        [.denied, .restricted].contains(status)
     }
 
     /// Asks for permission if it hasn't been asked, and says whether it was given. A prompt left

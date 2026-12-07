@@ -9,12 +9,17 @@ final class WeatherService {
 
     static let freshFor: TimeInterval = 10 * 60
     static let keptFor: TimeInterval = 3 * 60 * 60
+    /// How long a provider's no (a spent allowance, a key it turned down) is taken as the answer, so each
+    /// hover doesn't spend more of a small allowance being told no again.
+    static let refusedFor: TimeInterval = 60
 
     private let http: any WeatherHTTP
     private let currentLocation: () async throws(WeatherError) -> WeatherPlace
     private let savedKey: (WeatherProviderID) -> String?
     private var reports: [Key: WeatherReport] = [:]
     private var loading: [Key: Task<Result<WeatherReport, WeatherError>, Never>] = [:]
+    /// Kept with the key it was for: a new key is asked about at once.
+    private var refusals: [Key: (error: WeatherError, apiKey: String?, time: Date)] = [:]
 
     private struct Key: Hashable {
         let provider: WeatherProviderID
@@ -52,6 +57,7 @@ final class WeatherService {
         if let report = reports[key], now.timeIntervalSince(report.fetched) < Self.freshFor { return .success(report) }
         if let task = loading[key] { return await task.value }
         let apiKey = savedKey(provider)
+        if let refusal = refusals[key], refusal.apiKey == apiKey, now.timeIntervalSince(refusal.time) < Self.refusedFor { return .failure(refusal.error) }
         let http = http
         let asksNWS = alertsFromNWS && !provider.hasAlerts && NWSAlerts.covers(place)
         let lastAlerts = reports[key]?.alerts ?? []
@@ -72,7 +78,13 @@ final class WeatherService {
         loading[key] = task
         let result = await task.value
         loading[key] = nil
-        if case .success(let report) = result { reports[key] = report }
+        switch result {
+        case .success(let report):
+            reports[key] = report
+            refusals[key] = nil
+        case .failure(let error):
+            if error == .rateLimited || error == .badKey { refusals[key] = (error, apiKey, now) }
+        }
         return result
     }
 }
