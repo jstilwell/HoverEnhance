@@ -13,6 +13,11 @@ All notable changes to this project will be documented in this file.
 - A web page can no longer crash the app with a specially made image address.
 - A GitHub issue with a very long or unusual description no longer holds up every other preview.
 - A video file that claims an absurd length or frame rate no longer crashes the app when its Finder card shows.
+- Previews come up faster in every app, most of all in Chrome and other Chromium browsers, after 0.11.1 slowed each look.
+- Link previews come back in a Chromium browser that was too busy to answer when it first came to the front.
+- A menu bar item's popup shows again after you close its menu with Return or Enter.
+- Settings warns when another app already uses the pause shortcut you record, instead of saving one that may not work.
+- Starting to record one shortcut stops recording any other, and closing Settings stops it too, so keys aren't swallowed or saved to the wrong action.
 
 ## 0.11.1 - 11-20-2026
 

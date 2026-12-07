@@ -35,7 +35,7 @@ final class HoverMonitor {
     /// A modifier key went down or up (for the activation key setting).
     var onModifiersChanged: ((NSEvent.ModifierFlags) -> Void)?
     /// Any other key went down. Only whether it was Esc is passed on, never which key it was.
-    var onKeyDown: ((_ isEscape: Bool) -> Void)?
+    var onKeyDown: ((_ keyCode: UInt16) -> Void)?
 
     private let inspector = HoverInspector()
     private var isStarted = false
@@ -133,7 +133,7 @@ final class HoverMonitor {
             onModifiersChanged?(event.modifierFlags)
         case .keyDown:
             stopLookingAgain()
-            onKeyDown?(event.keyCode == 53)
+            onKeyDown?(event.keyCode)
         default:
             stopLookingAgain()
             onClick?(event.cgEvent?.location ?? CGEvent(source: nil)?.location)
@@ -148,6 +148,7 @@ final class HoverMonitor {
 
     /// Inspects what's under the cursor now, without waiting for it to rest.
     func inspectNow() {
+        dwellTimer?.invalidate()
         generation += 1
         guard !isPaused else { return }
         mouseSettled()

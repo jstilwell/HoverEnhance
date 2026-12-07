@@ -115,7 +115,8 @@ final class HoverInspector: @unchecked Sendable {
         // Chromium answers a hit test with the element it last found, while it asks the page again, if that
         // element's old frame holds the point. Once the page has moved (a scroll, a feed filling in), that's
         // the link that used to be there, which no longer covers the point. The page's answer comes soon.
-        for _ in 0..<4 where isWanted() && element.frame.map({ !$0.contains(point) }) == true {
+        for _ in 0..<4 {
+            guard isWanted(), element.frame.map({ !$0.contains(point) }) == true else { break }
             Thread.sleep(forTimeInterval: 0.025)
             if let retried = systemWide.element(at: point).0 { element = retried }
         }
@@ -151,8 +152,9 @@ final class HoverInspector: @unchecked Sendable {
         if app.attribute(attribute) as? Bool == true { return false }
         let result = app.set(attribute, to: kCFBooleanTrue)
         if result == .success { switchedOn[pid] = (bundleURL, attribute) }
-        // Without access nothing was switched on; try again once access is back.
-        if result == .apiDisabled { preparedPIDs.remove(pid) }
+        // Without access nothing was switched on; try again once access is back. An app too busy to answer
+        // (a browser restoring its tabs) is asked again on the next look.
+        if result == .apiDisabled || result == .cannotComplete { preparedPIDs.remove(pid) }
         return true
     }
 

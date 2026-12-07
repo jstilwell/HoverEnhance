@@ -175,7 +175,6 @@ struct OtherAppsSheet: View {
     }
 }
 
-/// Registers the app as a login item. The system keeps this state, not UserDefaults.
 /// Records a key combination: click, then press it. Esc stops without changing it.
 private struct ShortcutRecorder: View {
     @Binding var shortcut: Shortcut?
@@ -186,6 +185,8 @@ private struct ShortcutRecorder: View {
     var others: [Shortcut?] = []
     @State private var monitor: Any?
     @State private var problem: String?
+    /// The recorder that's listening: starting another stops it, or both would take the same keys.
+    private static var stopListening: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 6) {
@@ -208,9 +209,13 @@ private struct ShortcutRecorder: View {
             }
         }
         .onDisappear(perform: stop)
+        // A closed window keeps its views, so onDisappear can't be counted on to stop the listening.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { _ in stop() }
     }
 
     private func start() {
+        Self.stopListening?()
+        Self.stopListening = stop
         problem = nil
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             MainActor.assumeIsolated {
@@ -278,6 +283,7 @@ private struct SaveFolderPicker: View {
     }
 }
 
+/// Registers the app as a login item. The system keeps this state, not UserDefaults.
 struct LaunchAtLoginToggle: View {
     @State private var isOn = SMAppService.mainApp.status == .enabled
     @State private var note: String?

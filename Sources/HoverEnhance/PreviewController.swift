@@ -201,10 +201,10 @@ final class PreviewController {
     /// Esc closes any preview. Any other key press in Finder (Space for Quick Look, Return to rename,
     /// typing to find a file) means the card is in the way. Either way it stays closed until the cursor
     /// moves to something else.
-    func keyPressed(isEscape: Bool) {
-        if isEscape {
-            // Esc closes a menu bar item's menu too.
-            menuBarClicks.closed()
+    func keyPressed(_ keyCode: UInt16) {
+        // Esc closes a menu bar item's menu, and so do Return and Enter, choosing what the arrow keys picked.
+        if [53, 36, 76].contains(keyCode) { menuBarClicks.closed() }
+        if keyCode == 53 {
             dismiss()
             return
         }

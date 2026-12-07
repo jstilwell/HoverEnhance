@@ -67,7 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         monitor.onScroll = { [weak self] in self?.preview.scrolled() }
         monitor.onClick = { [weak self] point in self?.preview.clicked(at: point) }
         monitor.onModifiersChanged = { [weak self] flags in self?.modifiersChanged(flags) }
-        monitor.onKeyDown = { [weak self] isEscape in self?.preview.keyPressed(isEscape: isEscape) }
+        monitor.onKeyDown = { [weak self] keyCode in self?.preview.keyPressed(keyCode) }
         monitor.policy = { AppSettings.shared.inspectionPolicy }
         // The inspector shows every look; a preview only needs the ones that could change it.
         monitor.wantsSecondLook = { [weak self] in AppSettings.shared.showsInspector || self?.preview.secondLookCouldHelp ?? true }
@@ -126,7 +126,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func registerPauseShortcut(_ shortcut: Shortcut?) {
         if !pauseShortcut.register(shortcut), let shortcut {
-            log.error("pause shortcut \(shortcut.label, privacy: .public) is taken by another app")
+            log.error("pause shortcut \(shortcut.label, privacy: .public) couldn't be registered")
         }
     }
 

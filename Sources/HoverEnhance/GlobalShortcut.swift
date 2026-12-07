@@ -86,8 +86,7 @@ final class GlobalShortcut {
     private var hotKey: EventHotKeyRef?
     private var handler: EventHandlerRef?
 
-    /// Replaces the shortcut, or removes it when nil. False if the system wouldn't take it, as when
-    /// another app holds the same keys.
+    /// Replaces the shortcut, or removes it when nil. False if the system wouldn't take it.
     @discardableResult
     func register(_ shortcut: Shortcut?) -> Bool {
         if let hotKey { UnregisterEventHotKey(hotKey) }
@@ -98,11 +97,12 @@ final class GlobalShortcut {
         return RegisterEventHotKey(UInt32(shortcut.keyCode), shortcut.carbonModifiers, id, GetEventDispatcherTarget(), 0, &hotKey) == noErr
     }
 
-    /// Whether the system would take `shortcut`, which it won't when another app holds the same keys.
+    /// Whether no other app holds `shortcut`. Hot keys are shared by default, so only an exclusive trial
+    /// fails when another app has the same keys.
     static func isAvailable(_ shortcut: Shortcut) -> Bool {
         var trial: EventHotKeyRef?
         let id = EventHotKeyID(signature: OSType(0x4845_4E48), id: 2)
-        guard RegisterEventHotKey(UInt32(shortcut.keyCode), shortcut.carbonModifiers, id, GetEventDispatcherTarget(), 0, &trial) == noErr,
+        guard RegisterEventHotKey(UInt32(shortcut.keyCode), shortcut.carbonModifiers, id, GetEventDispatcherTarget(), OptionBits(kEventHotKeyExclusive), &trial) == noErr,
               let trial else { return false }
         UnregisterEventHotKey(trial)
         return true
