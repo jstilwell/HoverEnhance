@@ -26,7 +26,6 @@ struct PirateWeather: WeatherSource {
         func points(_ block: String) -> [[String: Any]] { ((json[block] as? [String: Any])?["data"] as? [[String: Any]]) ?? [] }
 
         var report = WeatherReport(provider: .pirateWeather, fetched: fetched, timeZone: timeZone, current: .init(
-            time: Date(timeIntervalSince1970: time),
             condition: condition(now),
             isDay: isDay(now["icon"] as? String, at: time, days: points("daily")),
             temperature: temperature,
@@ -39,8 +38,7 @@ struct PirateWeather: WeatherSource {
             windDirection: JSON.double(now["windBearing"]),
             visibility: JSON.double(now["visibility"]),
             uvIndex: JSON.double(now["uvIndex"]),
-            cloudCover: percent(now["cloudCover"]),
-            precipitation: JSON.double(now["precipIntensity"])
+            cloudCover: percent(now["cloudCover"])
         ))
         report.minutely = points("minutely").compactMap { minute in
             guard let time = JSON.double(minute["time"]) else { return nil }
@@ -50,7 +48,7 @@ struct PirateWeather: WeatherSource {
             guard let time = JSON.double(hour["time"]), let temperature = JSON.double(hour["temperature"]) else { return nil }
             return WeatherReport.Hour(
                 time: Date(timeIntervalSince1970: time), condition: condition(hour), isDay: isDay(hour["icon"] as? String, at: time, days: points("daily")),
-                temperature: temperature, feelsLike: JSON.double(hour["apparentTemperature"]), precipitationChance: percent(hour["precipProbability"]),
+                temperature: temperature, precipitationChance: percent(hour["precipProbability"]),
                 // An hour at so many millimeters an hour, of liquid water.
                 precipitation: JSON.double(hour["precipIntensity"]), pressure: JSON.double(hour["pressure"]))
         }

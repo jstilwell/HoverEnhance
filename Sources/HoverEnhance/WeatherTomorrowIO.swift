@@ -52,7 +52,7 @@ struct TomorrowIO: WeatherSource {
             let amount = ["rainAccumulation", "snowAccumulationLwe", "sleetAccumulationLwe", "iceAccumulationLwe"].compactMap { JSON.double(values[$0]) }
             return WeatherReport.Hour(
                 time: time, condition: condition(JSON.int(values["weatherCode"])), isDay: isDay(time), temperature: temperature,
-                feelsLike: JSON.double(values["temperatureApparent"]), precipitationChance: JSON.double(values["precipitationProbability"]),
+                precipitationChance: JSON.double(values["precipitationProbability"]),
                 precipitation: amount.isEmpty ? nil : amount.reduce(0, +), pressure: JSON.double(values["pressureSeaLevel"]))
         }
         let minutely = entries("minutely").map { time, values in
@@ -66,9 +66,7 @@ struct TomorrowIO: WeatherSource {
         guard let (time, values) = realtimeData.flatMap({ data in JSON.date(data["time"]).flatMap { time in (data["values"] as? [String: Any]).map { (time, $0) } } })
                 ?? thisHour ?? entries("hourly").first,
               let temperature = JSON.double(values["temperature"]) else { throw .unreadable }
-        let intensity = ["rainIntensity", "snowIntensity", "sleetIntensity", "freezingRainIntensity"].compactMap { JSON.double(values[$0]) }
         var report = WeatherReport(provider: .tomorrow, fetched: fetched, timeZone: timeZone, current: .init(
-            time: time,
             condition: condition(JSON.int(values["weatherCode"])),
             isDay: isDay(time),
             temperature: temperature,
@@ -82,8 +80,7 @@ struct TomorrowIO: WeatherSource {
             windDirection: JSON.double(values["windDirection"]),
             visibility: JSON.double(values["visibility"]),
             uvIndex: JSON.double(values["uvIndex"]),
-            cloudCover: JSON.double(values["cloudCover"]),
-            precipitation: intensity.isEmpty ? nil : intensity.reduce(0, +)
+            cloudCover: JSON.double(values["cloudCover"])
         ))
         report.hourly = hourly
         report.daily = daily

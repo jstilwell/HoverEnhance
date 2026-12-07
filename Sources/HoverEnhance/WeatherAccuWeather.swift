@@ -63,11 +63,10 @@ struct AccuWeather: WeatherSource {
     static func report(current: Data, hourly: Data, daily: Data, timeZone: TimeZone, fetched: Date) throws(WeatherError) -> WeatherReport {
         // Current conditions come as a list of one.
         guard let now = (try? JSONSerialization.jsonObject(with: current) as? [[String: Any]])?.first,
-              let temperature = metric(now["Temperature"]), let time = JSON.double(now["EpochTime"]) else { throw .unreadable }
+              let temperature = metric(now["Temperature"]) else { throw .unreadable }
         let wind = now["Wind"] as? [String: Any]
 
         var report = WeatherReport(provider: .accuWeather, fetched: fetched, timeZone: timeZone, current: .init(
-            time: Date(timeIntervalSince1970: time),
             condition: condition(JSON.int(now["WeatherIcon"])),
             isDay: now["IsDayTime"] as? Bool ?? true,
             temperature: temperature,
@@ -83,7 +82,6 @@ struct AccuWeather: WeatherSource {
             visibility: metric(now["Visibility"]),
             uvIndex: JSON.double(now["UVIndexFloat"]) ?? JSON.double(now["UVIndex"]),
             cloudCover: JSON.double(now["CloudCover"]),
-            precipitation: metric(now["Precip1hr"]),
             changeSinceYesterday: metric(now["Past24HourTemperatureDeparture"]),
             precipitationLast24Hours: metric((now["PrecipitationSummary"] as? [String: Any])?["Past24Hours"])
         ))
@@ -94,7 +92,7 @@ struct AccuWeather: WeatherSource {
             guard let time = JSON.double(hour["EpochDateTime"]), let temperature = metric(hour["Temperature"]) else { return nil }
             return WeatherReport.Hour(
                 time: Date(timeIntervalSince1970: time), condition: condition(JSON.int(hour["WeatherIcon"]), intensity: hour["PrecipitationIntensity"] as? String),
-                isDay: hour["IsDaylight"] as? Bool ?? true, temperature: temperature, feelsLike: metric(hour["RealFeelTemperature"]),
+                isDay: hour["IsDaylight"] as? Bool ?? true, temperature: temperature,
                 precipitationChance: JSON.double(hour["PrecipitationProbability"]), precipitation: metric(hour["TotalLiquid"]))
         }
 

@@ -22,7 +22,7 @@ enum ImageRules {
         }
         switch link.host()?.lowercased() {
         case "imgur.com", "www.imgur.com", "m.imgur.com": return imgurPage(link)
-        case "youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be": return youtubeVideo(link)
+        case "youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be": return Embed.from(link: link).flatMap { $0.site == .youtube ? youtubeThumbnails(videoID: $0.id) : nil } ?? []
         default: return []
         }
     }
@@ -93,22 +93,6 @@ enum ImageRules {
         let parts = url.pathComponents
         guard parts.count >= 4, parts[1].hasPrefix("vi") else { return [] }
         return youtubeThumbnails(videoID: parts[2])
-    }
-
-    /// youtube.com/watch?v=<id>, youtube.com/shorts/<id>, youtu.be/<id>
-    private static func youtubeVideo(_ url: URL) -> [URL] {
-        let parts = url.pathComponents
-        let id: String? = if url.host()?.lowercased() == "youtu.be" {
-            parts.count >= 2 ? parts[1] : nil
-        } else if parts.count >= 2, parts[1] == "watch" {
-            URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "v" }?.value
-        } else if parts.count >= 3, parts[1] == "shorts" {
-            parts[2]
-        } else {
-            nil
-        }
-        guard let id else { return [] }
-        return youtubeThumbnails(videoID: id)
     }
 
     private static func youtubeThumbnails(videoID id: String) -> [URL] {

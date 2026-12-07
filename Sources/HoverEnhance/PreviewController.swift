@@ -347,14 +347,14 @@ final class PreviewController {
         return true
     }
 
-    /// Save As: asks where, starting in the save folder, then calls `save` with the file chosen. The
-    /// panel brings HoverEnhance forward, which ends the preview, and the app that was in front comes
-    /// back once it's done.
     /// How a save went: on the preview it was made from, or in the corner of the screen once that's gone.
     private func say(_ text: String, on target: Target) {
         if self.target == target { panel.flash(text) } else { HUD.toast.flash(text) }
     }
 
+    /// Save As: asks where, starting in the save folder, then calls `save` with the file chosen. The
+    /// panel brings HoverEnhance forward, which ends the preview, and the app that was in front comes
+    /// back once it's done.
     private func chooseFile(for url: URL, type: UTType?, then save: @escaping @MainActor (URL) -> Void) {
         let previous = NSWorkspace.shared.frontmostApplication
         let savePanel = NSSavePanel()

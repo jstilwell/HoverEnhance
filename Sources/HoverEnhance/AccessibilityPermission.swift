@@ -3,8 +3,6 @@ import ApplicationServices
 import Observation
 
 enum AccessibilityPermission {
-    static var isGranted: Bool { AXIsProcessTrusted() }
-
     static let settingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
 
     /// Adds the app to the Accessibility list, switched off, so it's there to turn on (macOS may say so

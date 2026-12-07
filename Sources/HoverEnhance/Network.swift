@@ -33,7 +33,6 @@ struct NetworkSnapshot: Sendable, Equatable {
         /// Global IPv6 addresses, without link-local ones.
         var ipv6: [String] = []
         var dnsServers: [String] = []
-        var searchDomains: [String] = []
     }
 
     struct WiFi: Sendable, Equatable {
@@ -222,7 +221,6 @@ enum NetworkReader {
         }
         if let dns = value("State:/Network/Global/DNS") {
             snapshot.addresses.dnsServers = dns["ServerAddresses"] as? [String] ?? []
-            snapshot.addresses.searchDomains = dns["SearchDomains"] as? [String] ?? []
         }
         snapshot.localHostName = SCDynamicStoreCopyLocalHostName(store).map { "\($0 as String).local" }
 

@@ -80,7 +80,7 @@ struct OpenWeatherMapTests {
                                                timeZone: rome, fetched: Date())
         #expect(report.provider == .openWeatherMap && report.timeZone == rome)
         #expect(report.current.temperature == 25.33 && report.current.condition == .rain && report.current.isDay)
-        #expect(report.current.visibility == 10 && report.current.pressure == 1015 && report.current.precipitation == 3.16)
+        #expect(report.current.visibility == 10 && report.current.pressure == 1015)
         // Not given by the free API: worked out from temperature and humidity.
         #expect(report.current.dewPoint.map { (18 ... 19).contains($0) } == true)
         #expect(report.hourly.count == 4 && report.hourly[0].precipitationChance == 32)
@@ -224,7 +224,7 @@ struct AccuWeatherTests {
         // Given as plain HTTP.
         #expect(report.link?.absoluteString.hasPrefix("https://www.accuweather.com/") == true)
 
-        #expect(report.hourly.count == 12 && report.hourly.allSatisfy { $0.feelsLike != nil && $0.precipitationChance != nil })
+        #expect(report.hourly.count == 12 && report.hourly.allSatisfy { $0.precipitationChance != nil })
         #expect(report.hourly.contains { $0.condition == .heavyRain } && report.hourly.contains { $0.condition == .thunderstorm })
         #expect(report.hourly.contains { !$0.isDay })
 
@@ -342,7 +342,7 @@ struct WeatherModelTests {
         let now = Date(timeIntervalSince1970: 1_000_000)
         func report(_ intensities: [Double]) -> WeatherReport {
             var report = WeatherReport(provider: .openMeteo, fetched: now, timeZone: .current,
-                                       current: .init(time: now, condition: .cloudy, temperature: 10))
+                                       current: .init(condition: .cloudy, temperature: 10))
             report.minutely = intensities.enumerated().map { .init(time: now.addingTimeInterval(Double($0.offset) * 900), intensity: $0.element) }
             return report
         }
@@ -362,7 +362,7 @@ struct WeatherModelTests {
     @Test func theNextDayIsTwentyFourHoursOfSteps() {
         let now = Date(timeIntervalSince1970: 1_000_000)
         func report(step: TimeInterval, count: Int) -> WeatherReport {
-            var report = WeatherReport(provider: .openMeteo, fetched: now, timeZone: .current, current: .init(time: now, condition: .clear, temperature: 10))
+            var report = WeatherReport(provider: .openMeteo, fetched: now, timeZone: .current, current: .init(condition: .clear, temperature: 10))
             report.hourly = (0..<count).map { .init(time: now.addingTimeInterval(Double($0) * step - step / 2), condition: .clear, temperature: 10) }
             return report
         }
@@ -377,7 +377,7 @@ struct WeatherModelTests {
 
     @Test func pressureTrendsComeFromTheHours() {
         let now = Date(timeIntervalSince1970: 1_000_000)
-        var report = WeatherReport(provider: .openMeteo, fetched: now, timeZone: .current, current: .init(time: now, condition: .clear, temperature: 10))
+        var report = WeatherReport(provider: .openMeteo, fetched: now, timeZone: .current, current: .init(condition: .clear, temperature: 10))
         report.hourly = (0..<4).map { .init(time: now.addingTimeInterval(Double($0) * 3600), condition: .clear, temperature: 10, pressure: 1010 + Double($0)) }
         #expect(report.pressureTrend(from: now) == .rising)
         report.hourly = (0..<48).map { .init(time: now.addingTimeInterval(Double($0) * 3600), condition: .clear, temperature: 10, pressure: 1010 + Double($0)) }
@@ -386,7 +386,7 @@ struct WeatherModelTests {
 
     @Test func alertsThatHaveEndedArentShown() {
         let now = Date(timeIntervalSince1970: 1_000_000)
-        var report = WeatherReport(provider: .openMeteo, fetched: now, timeZone: .current, current: .init(time: now, condition: .clear, temperature: 10))
+        var report = WeatherReport(provider: .openMeteo, fetched: now, timeZone: .current, current: .init(condition: .clear, temperature: 10))
         report.alerts = [.init(title: "Over", ends: now.addingTimeInterval(-60)), .init(title: "On", ends: now.addingTimeInterval(60)), .init(title: "Open")]
         #expect(report.activeAlerts(at: now).map(\.title) == ["On", "Open"])
     }
