@@ -18,6 +18,9 @@ All notable changes to this project will be documented in this file.
 - A menu bar item's popup shows again after you close its menu with Return or Enter.
 - Settings warns when another app already uses the pause shortcut you record, instead of saving one that may not work.
 - Starting to record one shortcut stops recording any other, and closing Settings stops it too, so keys aren't swallowed or saved to the wrong action.
+- Saving a picture the app can't identify keeps the address's extension only if it names a picture or video, so a file like run.command can't land in Downloads.
+- Cards from Wikipedia and GitHub only load pictures from, and open links to, the web.
+- When GitHub's hourly allowance for lookups runs out, GitHub links show that the lookup failed instead of showing nothing.
 
 ## 0.11.1 - 11-20-2026
 

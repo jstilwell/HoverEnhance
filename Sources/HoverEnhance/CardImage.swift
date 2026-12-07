@@ -19,7 +19,7 @@ struct CardImage<Placeholder: View>: View {
         .task(id: url) {
             image = nil
             // Decoded as a preview of it would be, since the two share a cache.
-            guard let url, case .loaded(let loaded) = await ImageLoader.shared.load(
+            guard let url, LocalNetwork.isWeb(url), case .loaded(let loaded) = await ImageLoader.shared.load(
                 [url], page: nil, maxPixelSize: PreviewController.maxPixelSize(), byteLimit: AppSettings.shared.largestImageBytes
             ) else { return }
             image = loaded.image

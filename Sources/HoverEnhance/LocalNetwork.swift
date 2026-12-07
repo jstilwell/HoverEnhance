@@ -7,6 +7,12 @@ import Foundation
 /// local network access. Only names and address literals are checked, so a public name that resolves to
 /// a local address isn't caught, and a video's redirects aren't either: AVPlayer follows them itself.
 enum LocalNetwork {
+    /// Whether `url` is on the web: http or https, and not this Mac or its network. What sites' answers
+    /// point at must be, before HoverEnhance loads or opens it.
+    static func isWeb(_ url: URL) -> Bool {
+        ["http", "https"].contains(url.scheme?.lowercased()) && !contains(url)
+    }
+
     static func contains(_ url: URL?) -> Bool {
         guard let url, ["http", "https"].contains(url.scheme?.lowercased()), let host = url.host(percentEncoded: false) else { return false }
         return contains(host: host)

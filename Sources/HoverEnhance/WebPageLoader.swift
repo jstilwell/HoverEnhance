@@ -15,13 +15,16 @@ final class WebPageLoader {
     /// these loads are for are scripts.
     private static let textOnly = #"[{"trigger": {"url-filter": ".*", "resource-type": ["image", "media", "font"]}, "action": {"type": "block"}}]"#
     private var rules: WKContentRuleList?
-    private var rulesCompiled = false
+    private var compiling: Task<Void, Never>?
 
+    /// Compiled once; a load that starts while it's compiling waits for it.
     private func textOnlyRules() async -> WKContentRuleList? {
-        if !rulesCompiled {
-            rulesCompiled = true
-            rules = try? await WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "HoverEnhance.textOnly", encodedContentRuleList: Self.textOnly)
+        if compiling == nil {
+            compiling = Task {
+                rules = try? await WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "HoverEnhance.textOnly", encodedContentRuleList: Self.textOnly)
+            }
         }
+        await compiling?.value
         return rules
     }
 

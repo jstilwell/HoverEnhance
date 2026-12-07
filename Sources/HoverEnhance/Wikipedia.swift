@@ -77,7 +77,7 @@ enum Wikipedia {
             let dir: String?
         }
         guard let summary = try? JSONDecoder().decode(Summary.self, from: data), summary.namespace?.id ?? 0 == 0,
-              let url = URL(string: summary.content_urls.desktop.page) else { return nil }
+              let url = URL(string: summary.content_urls.desktop.page), LocalNetwork.isWeb(url) else { return nil }
         let image = cardImage(thumbnail: summary.thumbnail, original: summary.originalimage)
         return WikipediaArticle(
             title: summary.title,

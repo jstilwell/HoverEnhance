@@ -133,6 +133,14 @@ struct LocalNetworkTests {
         #expect(!LocalNetwork.contains(URL(filePath: "/tmp/a.png")))
     }
 
+    @Test func onlyWebAddressesAreOnTheWeb() {
+        #expect(LocalNetwork.isWeb(URL(string: "https://upload.wikimedia.org/a.jpg")!))
+        #expect(LocalNetwork.isWeb(URL(string: "HTTP://example.com/")!))
+        #expect(!LocalNetwork.isWeb(URL(string: "file:///Applications/Calculator.app")!))
+        #expect(!LocalNetwork.isWeb(URL(string: "javascript:alert(1)")!))
+        #expect(!LocalNetwork.isWeb(URL(string: "http://192.168.1.1/admin")!))
+    }
+
     @Test func redirectsMayNotLeaveTheWebForTheLocalNetwork() {
         let web = URL(string: "https://example.com/a.jpg")
         let lan = URL(string: "http://192.168.1.1/a.jpg")

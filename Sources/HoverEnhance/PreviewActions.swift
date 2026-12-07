@@ -119,7 +119,9 @@ enum PreviewActions {
             // The address's own extension when it fits what's in the file, as "jpg" often does.
             UTType(filenameExtension: own)?.conforms(to: type) == true ? own : type == .jpeg ? "jpg" : type.preferredFilenameExtension
         } else {
-            own.isEmpty ? nil : own
+            // Contents that aren't a known type keep the address's extension only if it names media: a
+            // server can answer with anything, and "run.command" mustn't land in Downloads ready to run.
+            UTType(filenameExtension: own).map { $0.conforms(to: .image) || $0.conforms(to: .audiovisualContent) } == true ? own : nil
         }
         return ext.map { "\(name).\($0)" } ?? name
     }

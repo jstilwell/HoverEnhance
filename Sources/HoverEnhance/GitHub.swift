@@ -164,7 +164,7 @@ enum GitHub {
     }
 
     private static func repo(_ response: RepoResponse) -> GitHubRepo? {
-        guard let url = URL(string: response.html_url) else { return nil }
+        guard let url = URL(string: response.html_url), LocalNetwork.isWeb(url) else { return nil }
         // "NOASSERTION" is a license GitHub couldn't name.
         let license = response.license?.spdx_id.flatMap { $0 == "NOASSERTION" ? nil : $0 }
         return GitHubRepo(
@@ -200,7 +200,7 @@ enum GitHub {
     }
 
     private static func issue(_ response: IssueResponse, repo: String) -> GitHubIssue? {
-        guard let url = URL(string: response.html_url) else { return nil }
+        guard let url = URL(string: response.html_url), LocalNetwork.isWeb(url) else { return nil }
         let isPull = response.pull_request != nil || response.additions != nil || url.pathComponents.contains("pull")
         let merged = response.merged_at ?? response.pull_request?.merged_at
         let state: GitHubIssue.State = switch (response.state, isPull) {
