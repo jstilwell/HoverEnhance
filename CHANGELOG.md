@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+### Changed
+
+- The About window's email link goes to contact@hoverenhance.com.
+
 ## 0.11.1 - 11-20-2026
 
 ### Fixed
