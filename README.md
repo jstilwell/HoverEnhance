@@ -98,8 +98,8 @@ Requires macOS 14 or later. Signed, notarized, and updates itself.
 
 ## Privacy
 
-- **Only what you hover**: HoverEnhance reads the thing under the cursor, never what you type. While
-  a preview is up, it listens only for its copy and save shortcuts.
+- **Only what you hover**: HoverEnhance reads the thing under the cursor, never what you type. Key
+  presses reach it only while a preview is up, for Esc and its copy and save shortcuts.
 - **Only where you point**: it contacts the sites behind what you hover (Letterboxd for a link to a
   film on IMDb or TMDB), GitHub to check for updates, addr.fyi for the network popup's public
   address, and Google only if you sign in to subscribe to YouTube channels.

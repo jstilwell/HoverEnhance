@@ -216,6 +216,10 @@ final class PreviewController {
         dismiss()
     }
 
+    /// Whether a key press could matter: Esc closes a preview, other keys close a file card, and Esc,
+    /// Return, and Enter close a menu bar item's menu.
+    var wantsKeys: Bool { target != nil || menuBarClicks.mayHaveMenuOpen }
+
     /// A click hides the preview. On a menu bar item, it also opens the item's menu, which keeps the popup away.
     func clicked(at point: CGPoint?) {
         if let point { menuBarClicks.clicked(at: point, on: target?.item) }

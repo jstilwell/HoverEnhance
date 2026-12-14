@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## 0.11.3 - Unreleased
 
+### Changed
+
+- Key presses reach HoverEnhance only while a preview is up or loading, or a menu bar item's menu may be open, instead of whenever previews are on.
+- Resting on a text field or document no longer reads its text, which only the inspector shows.
+
 ### Fixed
 
 - A web page can no longer crash the app with an SVG image that claims an enormous size.

@@ -484,7 +484,7 @@ final class AppSettings {
 
     /// What the inspector needs to know. With the inspector on, every app is looked at in full.
     var inspectionPolicy: InspectionPolicy {
-        showsInspector ? InspectionPolicy() : InspectionPolicy(skipped: Set(excludedApps.map(\.bundleID)), includesOtherApps: previewsInOtherApps)
+        showsInspector ? InspectionPolicy(readsValues: true) : InspectionPolicy(skipped: Set(excludedApps.map(\.bundleID)), includesOtherApps: previewsInOtherApps)
     }
 
     /// Whether resting the cursor is worth a look now: not while previews wait for a key that isn't held,

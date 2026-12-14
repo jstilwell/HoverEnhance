@@ -226,9 +226,11 @@ struct AppSettingsTests {
         #expect(settings.inspectionPolicy == InspectionPolicy(skipped: ["com.google.Chrome"], includesOtherApps: false))
         settings.previewsInOtherApps = true
         #expect(settings.inspectionPolicy.includesOtherApps)
+        // What's typed in a field is read only for the inspector to show.
+        #expect(!settings.inspectionPolicy.readsValues)
         // The inspector shows everything it finds.
         settings.showsInspector = true
-        #expect(settings.inspectionPolicy == InspectionPolicy())
+        #expect(settings.inspectionPolicy == InspectionPolicy(readsValues: true))
     }
 }
 

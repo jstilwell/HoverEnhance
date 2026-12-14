@@ -198,6 +198,8 @@ struct MenuBarClicks: Equatable {
     private var lastClick: CGPoint?
     /// The item whose menu is open, once known.
     private var openItem: CGRect?
+    /// Whether the last click was on a menu bar, where it may have opened a menu.
+    private var clickedMenuBar = false
 
     mutating func clicked(at point: CGPoint, on shownItem: CGRect? = nil) {
         // A second click on the item closes its menu.
@@ -206,6 +208,7 @@ struct MenuBarClicks: Equatable {
             return
         }
         lastClick = point
+        clickedMenuBar = Self.isInMenuBar(point)
         openItem = shownItem.flatMap { $0.contains(point) ? $0 : nil }
     }
 
@@ -219,5 +222,20 @@ struct MenuBarClicks: Equatable {
     mutating func closed() {
         lastClick = nil
         openItem = nil
+        clickedMenuBar = false
+    }
+
+    /// Whether the last click may have opened a menu bar item's menu, which a key can close.
+    var mayHaveMenuOpen: Bool { openItem != nil || clickedMenuBar }
+
+    /// Whether `point`, in global top-left-origin coordinates, is on a screen's menu bar.
+    static func isInMenuBar(_ point: CGPoint) -> Bool {
+        let primaryTop = NSScreen.screens.first?.frame.maxY ?? 0
+        return NSScreen.screens.contains { screen in
+            let top = primaryTop - screen.frame.maxY
+            // A hidden menu bar leaves the visible frame its full height, but still shows when pointed at.
+            let height = max(screen.frame.maxY - screen.visibleFrame.maxY, NSStatusBar.system.thickness)
+            return (screen.frame.minX ..< screen.frame.maxX).contains(point.x) && (top ..< top + height).contains(point.y)
+        }
     }
 }

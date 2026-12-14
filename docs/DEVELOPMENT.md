@@ -38,12 +38,15 @@ app).
   only when it shows an image and the look finds a link around it to something more
   (`MediaSource.replaces(onSecondLook:)`), as when Chromium adds the link over a Letterboxd poster
   late. Clicks, key presses, and scrolling stop them, as does a preview another look couldn't better
-  (`PreviewController.secondLookCouldHelp`), unless the inspector is showing each look.
+  (`PreviewController.secondLookCouldHelp`), unless the inspector is showing each look. Key presses
+  are watched only while one can matter (`PreviewController.wantsKeys`: a preview up or on its way, or
+  a menu bar item's menu that may be open) or a second look is due, so typing elsewhere never reaches it.
 - `HoverInspector` hit-tests with `AXUIElementCopyElementAtPosition` on a background queue (AX
   calls are synchronous IPC into the target app) and walks up to the enclosing link and web area.
   A look the cursor has moved on from is dropped before its slow parts and partway through its walk,
   so a slow app doesn't hold up the next look, and excluded apps (`InspectionPolicy`) get only the
-  hit-test.
+  hit-test. The hovered element's text (`AXValue`), which can be a whole document or a draft, is read
+  only for the inspector.
 - `MediaResolver` turns the hovered image or link into a `MediaSource` (`ImageRules` for full-size
   image URLs, `SiteLinks` for posts and videos), following `file:` URLs only from local pages, and
   to the local network (`LocalNetwork`: loopback, private ranges, `.local`, and IPv4 addresses
