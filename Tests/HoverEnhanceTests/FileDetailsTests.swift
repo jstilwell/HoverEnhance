@@ -48,6 +48,15 @@ struct FileDetailsTests {
         try withNamedPipe("HEAD", in: git) { _ in
             #expect(GitRepository.read(git.deletingLastPathComponent()) == GitRepository(head: nil, remote: nil))
         }
+        // A bundle whose program is a pipe. Not named .app, so nothing on this Mac registers it.
+        let bundle = scratch.folder.appending(path: "Bad", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: bundle.appending(path: "Contents/MacOS"), withIntermediateDirectories: true)
+        try Data(#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>a.b</string><key>CFBundleExecutable</key><string>Bad</string></dict></plist>"#.utf8)
+            .write(to: bundle.appending(path: "Contents/Info.plist"))
+        #expect(FileDetails.hasReadableProgram(bundle))
+        try withNamedPipe("Bad", in: bundle.appending(path: "Contents/MacOS")) { _ in
+            #expect(!FileDetails.hasReadableProgram(bundle))
+        }
         // A link to a file is read as the file.
         let file = try scratch.file("real.txt")
         let link = scratch.folder.appending(path: "link.txt")

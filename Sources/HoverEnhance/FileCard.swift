@@ -39,8 +39,13 @@ final class FileCard {
         self.details = details
         self.options = options
         path = Self.path(of: url)
-        name = FileManager.default.displayName(atPath: path)
-        icon = NSWorkspace.shared.icon(forFile: path)
+        if details.isUnreadableBundle {
+            name = url.lastPathComponent
+            icon = NSWorkspace.shared.icon(for: .applicationBundle)
+        } else {
+            name = FileManager.default.displayName(atPath: path)
+            icon = NSWorkspace.shared.icon(forFile: path)
+        }
         if details.app != nil, options.shows(.signature) { signature = .loading }
     }
 

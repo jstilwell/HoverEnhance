@@ -8,6 +8,7 @@ All notable changes to this project will be documented in this file.
 
 - A web page can no longer crash the app with an SVG image that claims an enormous size.
 - A video or page that claims an impossible length no longer crashes the app when its time shows.
+- Resting on a specially made app in Finder no longer freezes the app.
 
 ## 0.11.2 - 12-07-2026
 
