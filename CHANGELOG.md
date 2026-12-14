@@ -20,6 +20,9 @@ All notable changes to this project will be documented in this file.
 - With OpenWeatherMap, today's high counts the temperature now, and today stays in the forecast after its last forecast hour.
 - The Pressure tile no longer calls the pressure rising or falling from the small gap between a station's reading and the forecast.
 - The weather popup's "Full forecast" link only opens AccuWeather's own site.
+- A link to a deleted post, video, or Wikipedia page shows nothing instead of "Couldn't load a preview".
+- An issue in a GitHub repository named "pull" shows as an issue, not a pull request.
+- A Vimeo showcase link plays its video instead of the wrong one.
 
 ## 0.11.2 - 12-07-2026
 

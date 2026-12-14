@@ -331,6 +331,12 @@ struct MediaFetcherTests {
         #expect(await fetcher.lookUp(.letterboxd(.film("notfound-\(UUID().uuidString.prefix(8).lowercased())"))) == .nothing)
     }
 
+    @Test func aPostThatIsntThereIsntAFailure() async {
+        // As for a deleted video: no "Couldn't load" for that either.
+        let fetcher = MediaFetcher(configuration: StubAPIServer.configuration())
+        #expect(await fetcher.lookUp(.streamable(id: "notfound\(UUID().uuidString.prefix(8))")) == .nothing)
+    }
+
     @Test func aSiteThatAnswersWithNothingIsntAFailure() async {
         // As for a post without photos or video: no "Couldn't load" for that.
         let fetcher = MediaFetcher(configuration: StubAPIServer.configuration())

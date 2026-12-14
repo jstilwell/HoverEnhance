@@ -67,8 +67,10 @@ struct Embed: Sendable, Hashable {
             default: return nil
             }
         case "vimeo.com", "www.vimeo.com", "player.vimeo.com":
-            // vimeo.com/<id>[/<hash>], vimeo.com/channels/<name>/<id>, player.vimeo.com/video/<id>
-            guard let index = parts.firstIndex(where: SiteLinks.isNumericID) else { return nil }
+            // vimeo.com/<id>[/<hash>], vimeo.com/channels/<name>/<id>, player.vimeo.com/video/<id>, and
+            // vimeo.com/showcase/<showcase>/video/<id>, whose first number is the showcase's.
+            let afterVideo = parts.firstIndex(of: "video").map { $0 + 1 }.flatMap { parts.indices.contains($0) && SiteLinks.isNumericID(parts[$0]) ? $0 : nil }
+            guard let index = afterVideo ?? parts.firstIndex(where: SiteLinks.isNumericID) else { return nil }
             let hash = parts.indices.contains(index + 1) ? parts[index + 1] : query.first { $0.name == "h" }?.value
             return Embed(site: .vimeo, id: parts[index], start: start, hash: hash.flatMap(slug))
         case "tiktok.com", "www.tiktok.com", "m.tiktok.com":
