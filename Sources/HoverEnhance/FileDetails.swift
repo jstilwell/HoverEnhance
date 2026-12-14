@@ -91,7 +91,7 @@ struct FileDetails: Sendable, Equatable {
         if options.shows(.tags) { details.tags = tags(of: url) ?? [] }
         if options.shows(.cloud) { details.cloud = cloudStatus(of: url) }
 
-        if options.shows(.archive), !details.isCloudOnly, url.pathExtension.lowercased() == "zip", isRegularFile(url) {
+        if options.shows(.archive), !details.isCloudOnly, url.pathExtension.lowercased() == "zip" {
             details.archive = ZipSummary.read(url)
         }
         if values?.isPackage == true, !details.isCloudOnly, !hasReadableProgram(url) { details.isUnreadableBundle = true }

@@ -100,6 +100,8 @@ struct GitRepositoryTests {
         #expect(GitRepository.parseHead("ref: refs/heads/feature/finder-file-cards\n") == .branch("feature/finder-file-cards"))
         #expect(GitRepository.parseHead("88dc125aa0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5\n") == .detached("88dc125"))
         #expect(GitRepository.parseHead("garbage") == nil)
+        // A reftable repository's stand-in, whatever branch it's on.
+        #expect(GitRepository.parseHead("ref: refs/heads/.invalid\n") == nil)
     }
 
     @Test func originIsPreferredAmongRemotes() {

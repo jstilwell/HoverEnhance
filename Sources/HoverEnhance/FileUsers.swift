@@ -25,8 +25,6 @@ struct FileUser: Sendable, Equatable, Identifiable {
     /// process that's given the same pid after this one ends.
     let started: UInt64?
     let name: String
-    /// The executable's path.
-    let executable: String?
     let use: Use
 
     var id: pid_t { pid }
@@ -46,8 +44,7 @@ enum FileUsers {
         guard !Task.isCancelled else { return [] }
         for app in runningApps(at: path) { uses[app] = .running }
         uses[ownPID] = nil
-        return uses.map { FileUser(pid: $0.key, started: startTime(of: $0.key), name: name(of: $0.key), executable: executable(of: $0.key),
-                                   use: $0.value) }
+        return uses.map { FileUser(pid: $0.key, started: startTime(of: $0.key), name: name(of: $0.key), use: $0.value) }
             .sorted { ($0.use, $0.name.lowercased(), $0.pid) < ($1.use, $1.name.lowercased(), $1.pid) }
     }
 

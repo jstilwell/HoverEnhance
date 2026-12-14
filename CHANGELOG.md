@@ -23,6 +23,9 @@ All notable changes to this project will be documented in this file.
 - A link to a deleted post, video, or Wikipedia page shows nothing instead of "Couldn't load a preview".
 - An issue in a GitHub repository named "pull" shows as an issue, not a pull request.
 - A Vimeo showcase link plays its video instead of the wrong one.
+- A Git repository in the newer reftable format no longer shows "Branch .invalid" on its Finder card.
+- Resting on an MP3 with an enormous tag no longer takes hundreds of megabytes of memory.
+- After a file card's Quit button fails and you try again, the button no longer resets itself before you confirm.
 
 ## 0.11.2 - 12-07-2026
 

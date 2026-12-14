@@ -30,6 +30,14 @@ struct MediaMetadataTests {
         #expect(shown.image.size == CGSize(width: 24, height: 24) && shown.pixelSize == CGSize(width: 48, height: 48))
     }
 
+    @Test func id3TagsAreSizedFromTheirHeader() throws {
+        let small = try #require(MediaMetadata.id3Size(try Data(contentsOf: try fixture("tagged.mp3"))))
+        #expect(small <= MediaMetadata.largestID3Tag)
+        // The largest a tag can claim, seven bits to each size byte.
+        #expect(MediaMetadata.id3Size(Data([0x49, 0x44, 0x33, 4, 0, 0, 0x7F, 0x7F, 0x7F, 0x7F])) == 268_435_455)
+        #expect(MediaMetadata.id3Size(Data("not a tag!".utf8)) == nil)
+    }
+
     @Test func untaggedAudioStillHasItsFormat() async throws {
         let metadata = try #require(await MediaMetadata.read(try fixture("untagged.mp3")))
         #expect(metadata.title == nil && metadata.artist == nil && metadata.artwork == nil)

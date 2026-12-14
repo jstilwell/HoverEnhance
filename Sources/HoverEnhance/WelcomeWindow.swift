@@ -9,7 +9,6 @@ final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
     /// Called when the window closes, by the user or by Done.
     var onClose: (() -> Void)?
     private let access: AccessibilityWatcher
-    private var accessObservation: Task<Void, Never>?
 
     /// `isReturning` is for when the app ran before and has lost access, rather than a first launch.
     init(access: AccessibilityWatcher, isReturning: Bool, openSettings: @escaping @MainActor () -> Void) {

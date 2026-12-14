@@ -32,10 +32,30 @@ struct MediaMetadata: Sendable, Equatable {
 
     var isEmpty: Bool { self == MediaMetadata() }
 
+    /// The size an MP3's ID3 tag gives in the ten bytes that start it, seven bits to a byte.
+    static func id3Size(_ header: Data) -> Int? {
+        let bytes = [UInt8](header.prefix(10))
+        guard bytes.count == 10, bytes.starts(with: Array("ID3".utf8)) else { return nil }
+        return bytes[6...].reduce(0) { $0 << 7 | Int($1 & 0x7F) }
+    }
+
+    /// The largest ID3 tag read. AVFoundation holds about three times a tag's size while reading it, and
+    /// one can claim 256 MB, mostly as private data no card shows.
+    static let largestID3Tag = 16 << 20
+
     /// Nil for files AVFoundation can't open, or that have nothing to say.
     static func read(_ url: URL) async -> MediaMetadata? {
         let asset = AVURLAsset(url: url)
-        guard let (items, tracks, duration) = try? await asset.load(.metadata, .tracks, .duration) else { return nil }
+        // shortcut: only ID3 tags are sized first; an MP4's tags are read whatever their size.
+        let header = (try? FileHandle(forReadingFrom: url)).flatMap { handle in
+            defer { try? handle.close() }
+            return try? handle.read(upToCount: 10)
+        }
+        let readsTags = header.flatMap(id3Size).map { $0 <= largestID3Tag } ?? true
+        let loaded = readsTags
+            ? try? await asset.load(.metadata, .tracks, .duration)
+            : (try? await asset.load(.tracks, .duration)).map { ([AVMetadataItem](), $0, $1) }
+        guard let (items, tracks, duration) = loaded else { return nil }
         var tags: [AVMetadataIdentifier: Tag] = [:]
         for item in items {
             guard let identifier = item.identifier, tags[identifier] == nil else { continue }
