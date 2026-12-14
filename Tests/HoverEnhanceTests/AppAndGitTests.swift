@@ -35,7 +35,8 @@ struct AppBundleInfoTests {
     }
 
     @Test func signaturesSayWhoSigned() throws {
-        #expect(AppBundleInfo.signature(of: finder) == "Apple")
+        // Checking all of Finder's files can outlast the card's 4 seconds while the other tests run.
+        #expect(AppBundleInfo.signature(of: finder, timeout: 60) == "Apple")
 
         let scratch = try Scratch()
         let adHoc = scratch.folder.appending(path: "adhoc")
