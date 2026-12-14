@@ -165,8 +165,9 @@ struct AccuWeather: WeatherSource {
     }
 
     /// The place's page on AccuWeather, over HTTPS (it's given as plain HTTP).
-    private static func link(_ text: String?) -> URL? {
-        guard var components = text.flatMap(URLComponents.init(string:)), components.host?.hasSuffix("accuweather.com") == true else { return nil }
+    static func link(_ text: String?) -> URL? {
+        guard var components = text.flatMap(URLComponents.init(string:)),
+              let host = components.host?.lowercased(), host == "accuweather.com" || host.hasSuffix(".accuweather.com") else { return nil }
         components.scheme = "https"
         return components.url
     }

@@ -16,6 +16,10 @@ All notable changes to this project will be documented in this file.
 - Resting on a specially made app in Finder no longer freezes the app.
 - In an album, copying or saving while a photo over the size limit waits for Load Anyway no longer copies or saves the photo before it.
 - A loading spinner no longer appears after a click or Esc has closed a preview that was still loading.
+- The Network popup's latency is measured correctly over HTTP/3, and shows after Try Again too.
+- With OpenWeatherMap, today's high counts the temperature now, and today stays in the forecast after its last forecast hour.
+- The Pressure tile no longer calls the pressure rising or falling from the small gap between a station's reading and the forecast.
+- The weather popup's "Full forecast" link only opens AccuWeather's own site.
 
 ## 0.11.2 - 12-07-2026
 

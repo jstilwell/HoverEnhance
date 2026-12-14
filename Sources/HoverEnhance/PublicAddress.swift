@@ -63,14 +63,6 @@ final class PublicAddressService {
     private var kept: (address: PublicAddress, network: String)?
     private var inFlight: (network: String, task: Task<PublicAddress?, Never>)?
 
-    private let session: URLSession = {
-        // Ephemeral, so each lookup opens its own connection, whose setup time is the round trip.
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 8
-        configuration.timeoutIntervalForResource = 10
-        configuration.httpAdditionalHeaders = ["Accept": "application/json"]
-        return URLSession(configuration: configuration)
-    }()
 
     func kept(for network: String) -> PublicAddress? {
         guard let kept, kept.network == network, Date().timeIntervalSince(kept.address.fetched) < Self.lifetime else { return nil }
@@ -80,8 +72,7 @@ final class PublicAddressService {
     func lookUp(for network: String) async -> PublicAddress? {
         if let address = kept(for: network) { return address }
         if let inFlight, inFlight.network == network { return await inFlight.task.value }
-        let session = session
-        let task = Task { await Self.fetch(with: session) }
+        let task = Task { await Self.fetch() }
         inFlight = (network, task)
         let address = await task.value
         if inFlight?.network == network { inFlight = nil }
@@ -89,7 +80,14 @@ final class PublicAddressService {
         return address
     }
 
-    private nonisolated static func fetch(with session: URLSession) async -> PublicAddress? {
+    private nonisolated static func fetch() async -> PublicAddress? {
+        // A session for each lookup: a shared one would reuse its connection, leaving nothing to time.
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 8
+        configuration.timeoutIntervalForResource = 10
+        configuration.httpAdditionalHeaders = ["Accept": "application/json"]
+        let session = URLSession(configuration: configuration)
+        defer { session.finishTasksAndInvalidate() }
         let timing = ConnectionTiming()
         guard let (data, response) = try? await session.data(for: URLRequest(url: endpoint), delegate: timing),
               (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
@@ -97,7 +95,8 @@ final class PublicAddressService {
     }
 }
 
-/// Times the TCP handshake of a request's connection, which takes one round trip.
+/// Times the handshake of a request's connection, which takes one round trip: TCP's, before TLS starts,
+/// or over HTTP/3 QUIC's, which carries TLS and starts it at once.
 private final class ConnectionTiming: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     private let lock = NSLock()
     private var measured: Double?
@@ -107,7 +106,8 @@ private final class ConnectionTiming: NSObject, URLSessionTaskDelegate, @uncheck
     func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
         guard let transaction = metrics.transactionMetrics.last(where: { $0.connectStartDate != nil }),
               let start = transaction.connectStartDate,
-              let end = transaction.secureConnectionStartDate ?? transaction.connectEndDate else { return }
+              let end = transaction.networkProtocolName == "h3"
+                  ? transaction.connectEndDate : transaction.secureConnectionStartDate ?? transaction.connectEndDate else { return }
         let milliseconds = end.timeIntervalSince(start) * 1000
         lock.withLock { measured = milliseconds > 0 ? milliseconds : nil }
     }

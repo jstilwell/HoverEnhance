@@ -65,7 +65,12 @@ struct OpenWeatherMap: WeatherSource {
             return (hour, JSON.double(main["temp_max"]) ?? temperature, JSON.double(main["temp_min"]) ?? temperature)
         }
         report.hourly = steps.map(\.hour)
-        report.daily = days(from: steps, timeZone: timeZone, sun: now["sys"] as? [String: Any], today: Date(timeIntervalSince1970: time))
+        // The forecast's steps are all ahead, so today also counts the reading now: without it, the afternoon's
+        // high can be under the temperature, and after the day's last step there's no today at all.
+        let reading = WeatherReport.Hour(time: Date(timeIntervalSince1970: time), condition: report.current.condition,
+                                         isDay: report.current.isDay, temperature: temperature)
+        report.daily = days(from: [(reading, temperature, temperature)] + steps, timeZone: timeZone, sun: now["sys"] as? [String: Any],
+                            today: Date(timeIntervalSince1970: time))
 
         if let air, let entry = (try? JSON.object(air))?["list"] as? [[String: Any]], let components = entry.first?["components"] as? [String: Any] {
             let pm25 = JSON.double(components["pm2_5"]), pm10 = JSON.double(components["pm10"])

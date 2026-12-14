@@ -119,8 +119,8 @@ app).
   with Location Services), describing the connection under a VPN when a tunnel carries the traffic.
   `NetworkTraffic` turns the routing socket's 64-bit interface counters (`InterfaceCounters`) into speeds
   once a second while the popup is open, keeping a minute between hovers. `PublicAddressService` asks
-  addr.fyi's `/json` for the public address, timing the TCP handshake of a fresh connection for the
-  latency, and keeps the answer five minutes or until the network changes. Clicking a menu bar item opens
+  addr.fyi's `/json` for the public address, timing the handshake (TCP's, or QUIC's over HTTP/3) of a connection
+  of its own for the latency, and keeps the answer five minutes or until the network changes. Clicking a menu bar item opens
   its own menu, so `MenuBarClicks` keeps that item's popup away until a click elsewhere, a second click on
   it, or Esc closes the menu; this applies to the weather popup too. Settings → macOS
   (`MacOSSettingsView`) is where popups for the other system items (Sound, Control Center, the clock)
