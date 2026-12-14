@@ -10,7 +10,7 @@ enum RedditGallery {
         guard let host = url.host()?.lowercased(), hosts.contains(host) else { return nil }
         let parts = url.pathComponents
         guard parts.count >= 3, parts[1] == "gallery",
-              parts[2].allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) else { return nil }
+              SiteLinks.isToken(parts[2]) else { return nil }
         return parts[2]
     }
 

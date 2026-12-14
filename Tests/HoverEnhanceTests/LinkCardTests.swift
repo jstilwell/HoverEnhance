@@ -209,6 +209,10 @@ struct GitHubAnswerTests {
         #expect(try state(#""state": "open""#) == .open)
         #expect(try state(#""state": "closed", "state_reason": "completed""#) == .closed)
         #expect(try state(#""state": "closed", "state_reason": "not_planned""#) == .notPlanned)
+        // An issue in a repository named "pull" is still an issue.
+        let inPull = #"{"number": 1, "title": "T", "html_url": "https://github.com/wei/pull/issues/1", "state": "closed", "state_reason": "not_planned"}"#
+        guard case .issue(let issue) = try #require(GitHub.card(Data(inPull.utf8), for: .issue(owner: "wei", name: "pull", number: 1))) else { return }
+        #expect(issue.state == .notPlanned)
         // A pull request reached through the issues API.
         #expect(try state(#""state": "open", "draft": true, "pull_request": {"merged_at": null}"#, pull: true) == .draft)
         #expect(try state(#""state": "closed", "pull_request": {"merged_at": "2023-11-27T11:39:24Z"}"#, pull: true) == .merged)

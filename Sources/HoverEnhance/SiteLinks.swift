@@ -46,7 +46,7 @@ enum SiteLinks {
             // song links to reels/audio/<id>, which isn't a post.
             let start = parts.count > 2 && ["p", "reel", "reels", "tv"].contains(parts[2]) ? 2 : 1
             guard parts.count > start + 1, ["p", "reel", "reels", "tv"].contains(parts[start]), parts[start + 1] != "audio",
-                  parts[start + 1].allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }) else { return nil }
+                  SiteLinks.isToken(parts[start + 1], also: ["-", "_"]) else { return nil }
             return .instagram(code: parts[start + 1])
 
         case "redgifs.com", "www.redgifs.com", "v3.redgifs.com", "i.redgifs.com":
@@ -72,11 +72,17 @@ enum SiteLinks {
     }
 
     /// Up to 20 ASCII digits, as post and video ids are: a 64-bit number at most.
+    /// Whether every character of `string` is an ASCII letter or digit, or one of `extra`: what may go into
+    /// an address built from a link's parts.
+    static func isToken(_ string: some StringProtocol, also extra: Set<Character> = []) -> Bool {
+        string.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || extra.contains($0)) }
+    }
+
     static func isNumericID(_ string: String) -> Bool {
         (1...20).contains(string.count) && string.allSatisfy { $0.isASCII && $0.isNumber }
     }
 
     private static func isAlphanumeric(_ string: String) -> Bool {
-        !string.isEmpty && string.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
+        !string.isEmpty && isToken(string)
     }
 }

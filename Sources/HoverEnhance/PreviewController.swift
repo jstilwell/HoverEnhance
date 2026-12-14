@@ -174,8 +174,8 @@ final class PreviewController {
             guard !Task.isCancelled, let self, self.target == target, showing == nil else { return }
             panel.showLoading(anchor: target.anchor, item: target.item)
         }
-        defer { indicator.cancel() }
-        return await load()
+        // Cancelled with the hover, not only when `load` returns: some loads finish their slow part regardless.
+        return await withTaskCancellationHandler { await load() } onCancel: { indicator.cancel() }
     }
 
     /// A menu bar item's frame, if it's where the cursor is: on a second display's menu bar it may be
@@ -215,6 +215,10 @@ final class PreviewController {
         guard case .file = target?.source, AppSettings.shared.finderClosesOnKeyPress else { return }
         dismiss()
     }
+
+    /// Whether a key press could matter: Esc closes a preview, other keys close a file card, and Esc,
+    /// Return, and Enter close a menu bar item's menu.
+    var wantsKeys: Bool { target != nil || menuBarClicks.mayHaveMenuOpen }
 
     /// A click hides the preview. On a menu bar item, it also opens the item's menu, which keeps the popup away.
     func clicked(at point: CGPoint?) {
@@ -480,6 +484,8 @@ final class PreviewController {
                 })
                 playback.stop()
                 panel.show(card, counter: counter, anchor: requested.anchor)
+                // The photo before this one is no longer what the copy and save keys act on.
+                shownImage = nil
                 log.infoPrivateInRelease("preview \(position + 1)/\(media.items.count): over the size limit, \(url.absoluteString)")
             case .failed:
                 loadFailed = true
@@ -574,6 +580,8 @@ final class PreviewController {
             let card = FileCard(url: url, details: details, options: options)
             if settings.finderMediaPreviews, let kind = FileMediaKind(details: details),
                let large = await showLarge(kind, url: url, card: card, details: details, counter: counter, target: requested) {
+                // Starting a song takes a moment, in which the cursor may have moved on.
+                guard !Task.isCancelled, self.target == requested else { return false }
                 shownAs = large
                 log.infoPrivateInRelease("preview: large \(String(describing: kind)) for \(url.path(percentEncoded: false))")
                 break

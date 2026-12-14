@@ -112,7 +112,7 @@ enum YouTube {
 
     /// "UC" and 22 more letters, digits, `-`, or `_`, so it's safe in an address.
     private static func isChannelID(_ string: String) -> Bool {
-        string.count == 24 && string.hasPrefix("UC") && string.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
+        string.count == 24 && string.hasPrefix("UC") && SiteLinks.isToken(string, also: ["-", "_"])
     }
 
     /// "2023-06-29T23:52:58-07:00", or a date alone on older pages.

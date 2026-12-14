@@ -29,7 +29,7 @@ struct FileUsersTests {
         let user = try #require(users.first { $0.pid == sleeper.processIdentifier })
         #expect(user.name == "sleep")
         #expect(user.use == .open)
-        #expect(user.executable == "/bin/sleep")
+        #expect(FileUsers.executable(of: user.pid) == "/bin/sleep")
         #expect(!users.contains { $0.pid == getpid() })
     }
 
@@ -119,7 +119,7 @@ struct FileUsersTests {
         let started = try #require(found.started)
         #expect(FileUsers.startTime(of: sleeper.processIdentifier) == started)
         // The same pid, but a process that started at another time: the one found has ended.
-        let earlier = FileUser(pid: found.pid, started: started - 1, name: found.name, executable: found.executable, use: found.use)
+        let earlier = FileUser(pid: found.pid, started: started - 1, name: found.name, use: found.use)
         #expect(!FileUsers.isRunning(earlier))
         #expect(FileUsers.quit(earlier, force: true))
         try await Task.sleep(for: .milliseconds(200))

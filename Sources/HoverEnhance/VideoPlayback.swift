@@ -123,7 +123,9 @@ final class VideoPlayback {
 
     /// "1:23", or "1:02:03" from an hour on.
     nonisolated static func clock(_ seconds: Double) -> String {
-        let total = Int(seconds.rounded(.down))
+        guard seconds.isFinite else { return "--:--" }
+        // A file or page can claim any length; a trillion seconds is already over 30,000 years.
+        let total = Int(min(max(seconds, 0), 1e12).rounded(.down))
         return total >= 3600
             ? String(format: "%d:%02d:%02d", total / 3600, total / 60 % 60, total % 60)
             : String(format: "%d:%02d", total / 60, total % 60)

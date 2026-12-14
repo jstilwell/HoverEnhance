@@ -52,7 +52,12 @@ struct GitRepository: Sendable, Equatable {
 
     static func parseHead(_ text: String) -> Head? {
         let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if line.hasPrefix("ref: refs/heads/") { return .branch(String(line.dropFirst("ref: refs/heads/".count))) }
+        if line.hasPrefix("ref: refs/heads/") {
+            let branch = String(line.dropFirst("ref: refs/heads/".count))
+            // shortcut: a reftable repository's HEAD always names ".invalid", and its real branch, in
+            // .git/reftable, isn't read; read it if Git makes reftable its default.
+            return branch == ".invalid" ? nil : .branch(branch)
+        }
         if line.count >= 7, line.allSatisfy(\.isHexDigit) { return .detached(String(line.prefix(7))) }
         return nil
     }

@@ -176,7 +176,8 @@ struct WeatherReport: Sendable, Equatable {
     /// the hourly forecast.
     func pressureTrend(from now: Date = Date()) -> PressureTrend? {
         if let tendency = current.pressureTendency { return tendency }
-        guard let first = current.pressure ?? upcomingHours(1, from: now).first?.pressure,
+        // Forecast against forecast: a station's reading can differ from the model by a hectopascal or so.
+        guard let first = upcomingHours(1, from: now).first?.pressure ?? current.pressure,
               let later = hourly.first(where: { $0.time >= now.addingTimeInterval(3 * 3600 - stepLength / 2) })?.pressure else { return nil }
         let change = later - first
         return abs(change) < 1 ? .steady : change > 0 ? .rising : .falling

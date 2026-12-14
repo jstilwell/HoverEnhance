@@ -85,8 +85,22 @@ struct OpenWeatherMapTests {
         #expect(report.current.dewPoint.map { (18 ... 19).contains($0) } == true)
         #expect(report.hourly.count == 4 && report.hourly[0].precipitationChance == 32)
         #expect(!report.daily.isEmpty && report.daily[0].sunrise != nil)
+        // The steps are all ahead, so today's high counts the temperature now.
+        #expect(report.daily[0].high >= report.current.temperature)
         // OpenWeatherMap's own index is 1 to 5; the US one comes from the particle amounts.
         #expect(report.air?.usIndex == 77 && report.air?.pm25 == 23.253)
+    }
+
+    @Test func todayStaysAfterItsLastForecastStep() throws {
+        let rome = try #require(TimeZone(identifier: "Europe/Rome"))
+        // Read on the night after the forecast's last step.
+        var current = try #require(try JSONSerialization.jsonObject(with: try fixture("owm-weather")) as? [String: Any])
+        current["dt"] = 1_661_990_400
+        let report = try OpenWeatherMap.report(current: try JSONSerialization.data(withJSONObject: current), forecast: try fixture("owm-forecast"),
+                                               air: nil, timeZone: rome, fetched: Date())
+        let today = Calendar.gregorian(in: rome).startOfDay(for: Date(timeIntervalSince1970: 1_661_990_400))
+        // The fixture's earlier days are still in it; a real forecast starts at today.
+        #expect(report.daily.first { $0.date == today }?.sunrise != nil)
     }
 
     @Test func conditionCodesBecomeConditions() {
@@ -196,6 +210,12 @@ struct PirateWeatherTests {
 struct AccuWeatherTests {
     /// 2 PM in New York on the fixtures' day.
     private let fetched = Date(timeIntervalSince1970: 1_791_828_000)
+
+    @Test func linksGoOnlyToAccuWeather() {
+        #expect(AccuWeather.link("http://www.accuweather.com/en/us/new-york/10021/weather-forecast/349727")?.absoluteString
+            == "https://www.accuweather.com/en/us/new-york/10021/weather-forecast/349727")
+        #expect(AccuWeather.link("http://evilaccuweather.com/x") == nil)
+    }
 
     private func report() throws -> WeatherReport {
         let location = try AccuWeather.location(from: try fixture("accuweather-location"))
@@ -382,6 +402,10 @@ struct WeatherModelTests {
         #expect(report.pressureTrend(from: now) == .rising)
         report.hourly = (0..<48).map { .init(time: now.addingTimeInterval(Double($0) * 3600), condition: .clear, temperature: 10, pressure: 1010 + Double($0)) }
         #expect(report.pressureTrend(from: now.addingTimeInterval(40 * 60)) == .rising, "late in the hour too")
+        // A station's reading a hectopascal off the model's isn't a trend.
+        report.current.pressure = 1013
+        report.hourly = (0..<4).map { .init(time: now.addingTimeInterval(Double($0) * 3600), condition: .clear, temperature: 10, pressure: 1012) }
+        #expect(report.pressureTrend(from: now) == .steady)
     }
 
     @Test func alertsThatHaveEndedArentShown() {

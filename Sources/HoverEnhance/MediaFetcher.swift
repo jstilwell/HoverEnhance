@@ -294,11 +294,13 @@ actor MediaFetcher {
         var request = URLRequest(url: url)
         if let timeout { request.timeoutInterval = timeout }
         headers.forEach { request.setValue($1, forHTTPHeaderField: $0) }
-        guard let (data, response) = try? await session.data(for: request, delegate: LocalRedirectGuard.shared),
-              (response as? HTTPURLResponse)?.statusCode == 200 else {
+        guard let (data, response) = try? await session.data(for: request, delegate: LocalRedirectGuard.shared) else {
             requests.failed = true
             return nil
         }
-        return data
+        let status = (response as? HTTPURLResponse)?.statusCode
+        // A page that isn't there, as for a deleted post, is nothing to show; anything else may work later.
+        if status != 200, status != 404 { requests.failed = true }
+        return status == 200 ? data : nil
     }
 }

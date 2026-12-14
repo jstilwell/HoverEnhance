@@ -34,12 +34,18 @@ final class HoverMonitor {
     var onClick: ((CGPoint?) -> Void)?
     /// A modifier key went down or up (for the activation key setting).
     var onModifiersChanged: ((NSEvent.ModifierFlags) -> Void)?
-    /// Any other key went down. Only whether it was Esc is passed on, never which key it was.
+    /// A key went down while `wantsKeys` said one could matter.
     var onKeyDown: ((_ keyCode: UInt16) -> Void)?
+    /// Whether a key press could matter now: a preview is up or on its way, or a menu bar item's menu may
+    /// be open. Asked on every event; while it says no, and no second look is due, typing isn't watched.
+    var wantsKeys: () -> Bool = { true }
 
     private let inspector = HoverInspector()
     private var isStarted = false
     private var eventMonitors: [Any] = []
+    private var keyMonitors: [Any] = []
+    /// Second-look loops under way, which a key press stops.
+    private var lookingAgain = 0
     private var activationObserver: NSObjectProtocol?
     private var dwellTimer: Timer?
     /// Bumped on every mouse move so results that arrive after the cursor has moved on are dropped.
@@ -99,8 +105,18 @@ final class HoverMonitor {
     private func addEventMonitors() {
         guard eventMonitors.isEmpty else { return }
         // Global monitors don't see events while our own app is active, so add a local one too.
-        let events: NSEvent.EventTypeMask = [.mouseMoved, .scrollWheel, .leftMouseDown, .rightMouseDown, .otherMouseDown, .flagsChanged, .keyDown]
-        eventMonitors = [
+        eventMonitors = monitors(for: [.mouseMoved, .scrollWheel, .leftMouseDown, .rightMouseDown, .otherMouseDown, .flagsChanged])
+        updateKeyMonitors()
+    }
+
+    private func removeEventMonitors() {
+        eventMonitors.forEach(NSEvent.removeMonitor)
+        eventMonitors = []
+        updateKeyMonitors()
+    }
+
+    private func monitors(for events: NSEvent.EventTypeMask) -> [Any] {
+        [
             NSEvent.addGlobalMonitorForEvents(matching: events) { [weak self] event in
                 self?.handle(event)
             },
@@ -111,9 +127,15 @@ final class HoverMonitor {
         ].compactMap { $0 }
     }
 
-    private func removeEventMonitors() {
-        eventMonitors.forEach(NSEvent.removeMonitor)
-        eventMonitors = []
+    /// Watches key presses only while one can matter, so typing elsewhere never reaches HoverEnhance.
+    func updateKeyMonitors() {
+        let wanted = !eventMonitors.isEmpty && (lookingAgain > 0 || wantsKeys())
+        if wanted, keyMonitors.isEmpty {
+            keyMonitors = monitors(for: .keyDown)
+        } else if !wanted, !keyMonitors.isEmpty {
+            keyMonitors.forEach(NSEvent.removeMonitor)
+            keyMonitors = []
+        }
     }
 
     private func handle(_ event: NSEvent) {
@@ -138,6 +160,7 @@ final class HoverMonitor {
             stopLookingAgain()
             onClick?(event.cgEvent?.location ?? CGEvent(source: nil)?.location)
         }
+        updateKeyMonitors()
     }
 
     /// A click or key press may change the page under a still cursor (a site's own viewer opening, say)
@@ -184,6 +207,7 @@ final class HoverMonitor {
             let result = await inspector.inspect(at: point, policy: policy, isWanted: isWanted)
             guard requested == generation, !isPaused else { return }
             onResult?(result, false)
+            updateKeyMonitors()
             // Plain text needs no second look, unless the page just scrolled and the tree may be behind.
             if case .success(let info) = result, info.pageURL != nil, !info.isPlainText || Date().timeIntervalSince(lastScroll) < 2 {
                 await lookAgain(at: point, generation: requested, policy: policy, isWanted: isWanted)
@@ -197,6 +221,12 @@ final class HoverMonitor {
     /// another look couldn't better: each look is a walk through the browser's tree.
     private func lookAgain(at point: CGPoint, generation requested: Int, policy: InspectionPolicy,
                            isWanted: @escaping @Sendable () -> Bool) async {
+        lookingAgain += 1
+        updateKeyMonitors()
+        defer {
+            lookingAgain -= 1
+            updateKeyMonitors()
+        }
         for delay in [0.2, 0.3, 0.5, 1.0] {
             try? await Task.sleep(for: .seconds(delay))
             guard requested == generation, !isPaused, wantsSecondLook(), !OwnWindows.areInFront(at: point) else { return }

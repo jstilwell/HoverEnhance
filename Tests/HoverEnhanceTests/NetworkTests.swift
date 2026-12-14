@@ -182,4 +182,16 @@ struct MenuBarClicksTests {
         escape.closed()
         #expect(!isOpen(&escape, wifi))
     }
+
+    @Test func keysMatterOnlyWhileAMenuMayBeOpen() {
+        var clicks = MenuBarClicks()
+        #expect(!clicks.mayHaveMenuOpen)
+        clicks.clicked(at: CGPoint(x: 1529, y: 14), on: wifi)
+        #expect(clicks.mayHaveMenuOpen)
+        clicks.closed()
+        #expect(!clicks.mayHaveMenuOpen)
+        // A click in a window opens no menu bar menu.
+        clicks.clicked(at: CGPoint(x: 400, y: 500))
+        #expect(!clicks.mayHaveMenuOpen)
+    }
 }

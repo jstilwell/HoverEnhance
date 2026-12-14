@@ -38,12 +38,15 @@ app).
   only when it shows an image and the look finds a link around it to something more
   (`MediaSource.replaces(onSecondLook:)`), as when Chromium adds the link over a Letterboxd poster
   late. Clicks, key presses, and scrolling stop them, as does a preview another look couldn't better
-  (`PreviewController.secondLookCouldHelp`), unless the inspector is showing each look.
+  (`PreviewController.secondLookCouldHelp`), unless the inspector is showing each look. Key presses
+  are watched only while one can matter (`PreviewController.wantsKeys`: a preview up or on its way, or
+  a menu bar item's menu that may be open) or a second look is due, so typing elsewhere never reaches it.
 - `HoverInspector` hit-tests with `AXUIElementCopyElementAtPosition` on a background queue (AX
   calls are synchronous IPC into the target app) and walks up to the enclosing link and web area.
   A look the cursor has moved on from is dropped before its slow parts and partway through its walk,
   so a slow app doesn't hold up the next look, and excluded apps (`InspectionPolicy`) get only the
-  hit-test.
+  hit-test. The hovered element's text (`AXValue`), which can be a whole document or a draft, is read
+  only for the inspector.
 - `MediaResolver` turns the hovered image or link into a `MediaSource` (`ImageRules` for full-size
   image URLs, `SiteLinks` for posts and videos), following `file:` URLs only from local pages, and
   to the local network (`LocalNetwork`: loopback, private ranges, `.local`, and IPv4 addresses
@@ -116,8 +119,8 @@ app).
   with Location Services), describing the connection under a VPN when a tunnel carries the traffic.
   `NetworkTraffic` turns the routing socket's 64-bit interface counters (`InterfaceCounters`) into speeds
   once a second while the popup is open, keeping a minute between hovers. `PublicAddressService` asks
-  addr.fyi's `/json` for the public address, timing the TCP handshake of a fresh connection for the
-  latency, and keeps the answer five minutes or until the network changes. Clicking a menu bar item opens
+  addr.fyi's `/json` for the public address, timing the handshake (TCP's, or QUIC's over HTTP/3) of a connection
+  of its own for the latency, and keeps the answer five minutes or until the network changes. Clicking a menu bar item opens
   its own menu, so `MenuBarClicks` keeps that item's popup away until a click elsewhere, a second click on
   it, or Esc closes the menu; this applies to the weather popup too. Settings → macOS
   (`MacOSSettingsView`) is where popups for the other system items (Sound, Control Center, the clock)

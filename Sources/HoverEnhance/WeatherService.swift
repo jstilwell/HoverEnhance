@@ -80,6 +80,9 @@ final class WeatherService {
         loading[key] = nil
         switch result {
         case .success(let report):
+            // Places left behind, as on a laptop that travels, aren't kept past their use.
+            reports = reports.filter { now.timeIntervalSince($0.value.fetched) < Self.keptFor }
+            refusals = refusals.filter { now.timeIntervalSince($0.value.time) < Self.refusedFor }
             reports[key] = report
             refusals[key] = nil
         case .failure(let error):

@@ -38,6 +38,9 @@ struct InspectionPolicy: Sendable, Equatable {
     var skipped: Set<String> = []
     /// Whether apps other than browsers can show previews, and so are worth switching on (Electron apps).
     var includesOtherApps = true
+    /// Whether to read the hovered element's text, which only the inspector shows. It can be a whole
+    /// document or what the user is typing, so a look otherwise leaves it alone.
+    var readsValues = false
 }
 
 /// Answers "what's under this point?" using the Accessibility API.
@@ -48,7 +51,8 @@ final class HoverInspector: @unchecked Sendable {
     private let queue = DispatchQueue(label: "HoverEnhance.inspector", qos: .userInitiated)
     private let systemWide = AXElement.systemWide()
     private let ownPID = ProcessInfo.processInfo.processIdentifier
-    private var preparedPIDs: Set<pid_t> = []
+    /// Apps already asked, with their bundle: a pid an app that quit had can come back as another app.
+    private var prepared: [pid_t: URL] = [:]
     /// Apps whose web trees this switched on, with the attribute it set, so it can switch them back off.
     /// Apps that had it on already, from VoiceOver or another tool, aren't listed: they're left as found.
     private var switchedOn: [pid_t: (bundleURL: URL, attribute: String)] = [:]
@@ -85,13 +89,13 @@ final class HoverInspector: @unchecked Sendable {
                 // A pid can be another app's by now.
                 guard app?.bundleURL == record.bundleURL else {
                     switchedOn[pid] = nil
-                    preparedPIDs.remove(pid)
+                    prepared[pid] = nil
                     continue
                 }
                 if let policy, let app, qualifies(app, policy: policy) { continue }
                 if !voiceOverIsRunning { AXElement.application(pid: pid).set(record.attribute, to: kCFBooleanFalse) }
                 switchedOn[pid] = nil
-                preparedPIDs.remove(pid)
+                prepared[pid] = nil
             }
         }
         if wait { queue.sync(execute: work) } else { queue.async(execute: work) }
@@ -121,7 +125,7 @@ final class HoverInspector: @unchecked Sendable {
             if let retried = systemWide.element(at: point).0 { element = retried }
         }
         guard isWanted() else { return .failure(.superseded) }
-        let info = describe(element, pid: pid, at: point, isWanted: isWanted)
+        let info = describe(element, pid: pid, at: point, readsValue: policy.readsValues, isWanted: isWanted)
         // The walk stops partway once the cursor has moved on, and what it found by then isn't the whole story.
         guard isWanted() else { return .failure(.superseded) }
         return .success(info)
@@ -135,9 +139,9 @@ final class HoverInspector: @unchecked Sendable {
 
     /// Returns true if this call just switched the app's tree on.
     private func prepareIfNeeded(pid: pid_t, policy: InspectionPolicy) -> Bool {
-        guard !preparedPIDs.contains(pid), let running = NSRunningApplication(processIdentifier: pid), qualifies(running, policy: policy),
-              let bundleURL = running.bundleURL else { return false }
-        preparedPIDs.insert(pid)
+        guard let running = NSRunningApplication(processIdentifier: pid), let bundleURL = running.bundleURL,
+              prepared[pid] != bundleURL, qualifies(running, policy: policy) else { return false }
+        prepared[pid] = bundleURL
         guard let engine = WebEngine(appAt: bundleURL) else { return false }
 
         let app = AXElement.application(pid: pid)
@@ -154,13 +158,13 @@ final class HoverInspector: @unchecked Sendable {
         if result == .success { switchedOn[pid] = (bundleURL, attribute) }
         // Without access nothing was switched on; try again once access is back. An app too busy to answer
         // (a browser restoring its tabs) is asked again on the next look.
-        if result == .apiDisabled || result == .cannotComplete { preparedPIDs.remove(pid) }
+        if result == .apiDisabled || result == .cannotComplete { prepared[pid] = nil }
         return true
     }
 
     /// `isWanted` is asked through the walk, which is many questions to an app that may be slow to answer:
     /// once the cursor has moved on, the rest aren't asked, so the next look isn't kept waiting.
-    private func describe(_ element: AXElement, pid: pid_t, at point: CGPoint, isWanted: () -> Bool) -> HoverInfo {
+    private func describe(_ element: AXElement, pid: pid_t, at point: CGPoint, readsValue: Bool, isWanted: () -> Bool) -> HoverInfo {
         var element = element
         // A system menu bar item sits in a view a little taller than itself; at its edge, that's what's hit.
         if element.subrole == "AXHostingView", let item = element.children.first(where: { $0.subrole == "AXMenuExtra" }) {
@@ -174,7 +178,7 @@ final class HoverInspector: @unchecked Sendable {
         info.identifier = element.identifier
         info.title = element.title
         info.label = element.label
-        info.value = element.value.map { $0.count > 200 ? $0.prefix(200) + "…" : $0 }
+        if readsValue { info.value = element.value.map { $0.count > 200 ? $0.prefix(200) + "…" : $0 } }
         info.url = element.url
         info.frame = element.frame
 

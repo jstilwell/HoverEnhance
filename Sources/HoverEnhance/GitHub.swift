@@ -108,7 +108,7 @@ enum GitHub {
 
     private static func isName(_ string: String, allowingDots: Bool) -> Bool {
         (1...100).contains(string.count)
-            && string.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" || (allowingDots && $0 == ".")) }
+            && SiteLinks.isToken(string, also: allowingDots ? ["-", "_", "."] : ["-", "_"])
     }
 
     static func apiURL(for ref: GitHubRef) -> URL {
@@ -201,7 +201,7 @@ enum GitHub {
 
     private static func issue(_ response: IssueResponse, repo: String) -> GitHubIssue? {
         guard let url = URL(string: response.html_url), LocalNetwork.isWeb(url) else { return nil }
-        let isPull = response.pull_request != nil || response.additions != nil || url.pathComponents.contains("pull")
+        let isPull = response.pull_request != nil || response.additions != nil || url.pathComponents.dropFirst(3).first == "pull"
         let merged = response.merged_at ?? response.pull_request?.merged_at
         let state: GitHubIssue.State = switch (response.state, isPull) {
         case ("open", _): response.draft == true ? .draft : .open

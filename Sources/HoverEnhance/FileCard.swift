@@ -15,6 +15,8 @@ final class FileCard {
     /// What was just copied (the path, or a row's label); it shows a checkmark for a moment.
     private(set) var copied: String?
     @ObservationIgnored private var copyGeneration = 0
+    /// Counts each Quit that asks for confirmation, so an earlier one's timer can't undo a later one.
+    @ObservationIgnored private var confirmations: [pid_t: Int] = [:]
     /// A Quick Look thumbnail, which replaces the icon once it's made.
     private(set) var thumbnail: NSImage?
     /// Who signed an app; nil for anything else.
@@ -39,8 +41,13 @@ final class FileCard {
         self.details = details
         self.options = options
         path = Self.path(of: url)
-        name = FileManager.default.displayName(atPath: path)
-        icon = NSWorkspace.shared.icon(forFile: path)
+        if details.isUnreadableBundle {
+            name = url.lastPathComponent
+            icon = NSWorkspace.shared.icon(for: .applicationBundle)
+        } else {
+            name = FileManager.default.displayName(atPath: path)
+            icon = NSWorkspace.shared.icon(forFile: path)
+        }
         if details.app != nil, options.shows(.signature) { signature = .loading }
     }
 
@@ -111,9 +118,11 @@ final class FileCard {
         switch quitStates[user.pid] {
         case nil, .failed:
             quitStates[user.pid] = .confirming
+            let confirmation = (confirmations[user.pid] ?? 0) + 1
+            confirmations[user.pid] = confirmation
             Task {
                 try? await Task.sleep(for: .seconds(4))
-                if quitStates[user.pid] == .confirming { quitStates[user.pid] = nil }
+                if confirmations[user.pid] == confirmation, quitStates[user.pid] == .confirming { quitStates[user.pid] = nil }
             }
         case .confirming:
             quit(user, force: false)

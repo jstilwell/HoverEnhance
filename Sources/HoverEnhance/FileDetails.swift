@@ -6,6 +6,10 @@ import UniformTypeIdentifiers
 /// Facts about a file or folder for its card. What the file doesn't have, or the card doesn't show,
 /// is nil.
 struct FileDetails: Sendable, Equatable {
+    /// A bundle whose program isn't a plain file, such as a named pipe. macOS waits on it forever when
+    /// asked for the bundle's name or icon, so the card doesn't ask.
+    var isUnreadableBundle = false
+
     struct Dimensions: Sendable, Equatable {
         let width: Int
         let height: Int
@@ -87,10 +91,11 @@ struct FileDetails: Sendable, Equatable {
         if options.shows(.tags) { details.tags = tags(of: url) ?? [] }
         if options.shows(.cloud) { details.cloud = cloudStatus(of: url) }
 
-        if options.shows(.archive), !details.isCloudOnly, url.pathExtension.lowercased() == "zip", isRegularFile(url) {
+        if options.shows(.archive), !details.isCloudOnly, url.pathExtension.lowercased() == "zip" {
             details.archive = ZipSummary.read(url)
         }
-        if values?.isPackage == true, !details.isCloudOnly, [.appVersion, .bundleID, .architectures, .minimumSystem, .signature].contains(where: options.shows),
+        if values?.isPackage == true, !details.isCloudOnly, !hasReadableProgram(url) { details.isUnreadableBundle = true }
+        if values?.isPackage == true, !details.isCloudOnly, !details.isUnreadableBundle, [.appVersion, .bundleID, .architectures, .minimumSystem, .signature].contains(where: options.shows),
            var app = AppBundleInfo.read(url) {
             if !options.shows(.appVersion) { app.version = nil }
             if !options.shows(.bundleID) { app.bundleID = nil }
@@ -274,6 +279,16 @@ struct FileDetails: Sendable, Equatable {
     static func isRegularFile(_ url: URL) -> Bool {
         var info = stat()
         return stat(url.path(percentEncoded: false), &info) == 0 && info.st_mode & S_IFMT == S_IFREG
+    }
+
+    /// Whether the program a bundle names, where there is one, is a plain file.
+    static func hasReadableProgram(_ bundle: URL) -> Bool {
+        guard let info = CFBundleCopyInfoDictionaryInDirectory(bundle as CFURL) as? [String: Any],
+              let name = info[kCFBundleExecutableKey as String] as? String else { return true }
+        // A Mac bundle keeps it in Contents/MacOS, an iOS-style one at the top.
+        return [bundle.appending(path: "Contents/MacOS").appending(path: name), bundle.appending(path: name)].allSatisfy { program in
+            !FileManager.default.fileExists(atPath: program.path(percentEncoded: false)) || isRegularFile(program)
+        }
     }
 
     /// Dimensions, camera, and exposure from the image's header, for what Spotlight didn't have.

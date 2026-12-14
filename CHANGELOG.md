@@ -2,6 +2,31 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.11.3 - 12-14-2026
+
+### Changed
+
+- Key presses reach HoverEnhance only while a preview is up or loading, or a menu bar item's menu may be open, instead of whenever previews are on.
+- Resting on a text field or document no longer reads its text, which only the inspector shows.
+
+### Fixed
+
+- A web page can no longer crash the app with an SVG image that claims an enormous size.
+- A video or page that claims an impossible length no longer crashes the app when its time shows.
+- Resting on a specially made app in Finder no longer freezes the app.
+- In an album, copying or saving while a photo over the size limit waits for Load Anyway no longer copies or saves the photo before it.
+- A loading spinner no longer appears after a click or Esc has closed a preview that was still loading.
+- The Network popup's latency is measured correctly over HTTP/3, and shows after Try Again too.
+- With OpenWeatherMap, today's high counts the temperature now, and today stays in the forecast after its last forecast hour.
+- The Pressure tile no longer calls the pressure rising or falling from the small gap between a station's reading and the forecast.
+- The weather popup's "Full forecast" link only opens AccuWeather's own site.
+- A link to a deleted post, video, or Wikipedia page shows nothing instead of "Couldn't load a preview".
+- An issue in a GitHub repository named "pull" shows as an issue, not a pull request.
+- A Vimeo showcase link plays its video instead of the wrong one.
+- A Git repository in the newer reftable format no longer shows "Branch .invalid" on its Finder card.
+- Resting on an MP3 with an enormous tag no longer takes hundreds of megabytes of memory.
+- After a file card's Quit button fails and you try again, the button no longer resets itself before you confirm.
+
 ## 0.11.2 - 12-07-2026
 
 ### Changed
