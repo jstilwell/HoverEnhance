@@ -139,8 +139,11 @@ enum ImageDecoder {
     /// whole so `NSImageView` can play them. Nil for an image too large to decode safely.
     static func decode(_ data: Data, from url: URL, maxPixelSize: Int) -> LoadedImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil), let picture = Picture(source) else {
-            // Not something ImageIO reads (SVG, for one); NSImage may still manage.
-            return NSImage(data: data).map { LoadedImage(url: url, image: $0, pixelSize: $0.size) }
+            // Not something ImageIO reads (SVG, for one); NSImage may still manage, but its size is only
+            // the file's word, so it's held to the same limit.
+            guard let image = NSImage(data: data), image.size.width.isFinite, image.size.height.isFinite,
+                  image.size.width * image.size.height <= Double(Picture.largestStill) else { return nil }
+            return LoadedImage(url: url, image: image, pixelSize: image.size)
         }
         guard picture.isDecodable else { return nil }
         if picture.isAnimation, let image = NSImage(data: data) {

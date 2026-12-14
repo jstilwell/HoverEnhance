@@ -138,7 +138,7 @@ enum SiteAPIs {
         }
         guard let tweet = try? JSONDecoder().decode(Tweet.self, from: data) else { return nil }
         let items = (tweet.mediaDetails ?? []).compactMap { media -> MediaItem? in
-            let size = media.original_info.map { CGSize(width: $0.width, height: $0.height) }
+            let size = media.original_info.flatMap { Self.size($0.width, $0.height) }
             if let variants = media.video_info?.variants {
                 // Highest-bitrate MP4; GIFs come as a single MP4 too.
                 let best = variants.filter { $0.content_type == "video/mp4" }.max { ($0.bitrate ?? 0) < ($1.bitrate ?? 0) }

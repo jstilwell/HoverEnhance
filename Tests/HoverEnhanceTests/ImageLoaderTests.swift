@@ -86,6 +86,12 @@ struct ImageDecoderTests {
         #expect(decodedWidth(decoded) == 500)
     }
 
+    @Test func rejectsAnSVGTooLargeToDraw() {
+        // ImageIO can't read SVG, and NSImage takes its size from the file.
+        let svg = Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="4000000000" height="4000000000" viewBox="0 0 10 10"/>"#.utf8)
+        #expect(ImageDecoder.decode(svg, from: URL(string: "https://example.com/a.svg")!, maxPixelSize: 500) == nil)
+    }
+
     @Test func rejectsNonImages() {
         let html = Data("<html><body>Sign in</body></html>".utf8)
         #expect(ImageDecoder.decode(html, from: URL(string: "https://example.com/a.jpg")!, maxPixelSize: 500) == nil)

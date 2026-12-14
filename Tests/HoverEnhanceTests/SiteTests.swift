@@ -232,6 +232,14 @@ struct SiteAPIsTests {
         ])
     }
 
+    @Test func aTweetVideoOfNoSizeHasNone() {
+        let json = """
+        {"mediaDetails": [{"type": "video", "media_url_https": "https://pbs.twimg.com/a.jpg", "original_info": {"width": 0, "height": 0},
+          "video_info": {"variants": [{"content_type": "video/mp4", "bitrate": 1, "url": "https://video.twimg.com/a.mp4"}]}}]}
+        """
+        #expect(SiteAPIs.tweet(Data(json.utf8))?.items == [.video(URL(string: "https://video.twimg.com/a.mp4")!, size: nil)])
+    }
+
     @Test func tweetPhotosBecomeAnAlbum() {
         let json = """
         {"mediaDetails": [

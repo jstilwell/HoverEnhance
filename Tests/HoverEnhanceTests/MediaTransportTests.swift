@@ -61,6 +61,8 @@ struct MediaTransportTests {
         #expect(VideoPlayback.clock(0) == "0:00")
         #expect(VideoPlayback.clock(83.9) == "1:23")
         #expect(VideoPlayback.clock(3723) == "1:02:03")
+        #expect(VideoPlayback.clock(.greatestFiniteMagnitude) == "277777777:46:40")
+        #expect(VideoPlayback.clock(.nan) == "--:--")
     }
 }
 
