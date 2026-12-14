@@ -193,7 +193,7 @@ enum Letterboxd {
         guard ["http", "https"].contains(url.scheme?.lowercased()), let host = url.host()?.lowercased() else { return nil }
         let parts = Array(url.pathComponents.dropFirst())
         if host == "boxd.it" {
-            guard parts.count == 1, (1...12).contains(parts[0].count), parts[0].allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) else { return nil }
+            guard parts.count == 1, (1...12).contains(parts[0].count), SiteLinks.isToken(parts[0]) else { return nil }
             return .short(parts[0])
         }
         if ["imdb.com", "www.imdb.com", "m.imdb.com"].contains(host) {
@@ -244,7 +244,7 @@ enum Letterboxd {
     }
 
     private static func isMember(_ string: String) -> Bool {
-        (1...40).contains(string.count) && string.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_") }
+        (1...40).contains(string.count) && SiteLinks.isToken(string, also: ["_"])
     }
 
     // MARK: - Posters

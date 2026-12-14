@@ -95,7 +95,7 @@ struct Embed: Sendable, Hashable {
 
     /// Letters, digits, `-`, and `_`.
     private static func slug(_ string: String) -> String? {
-        let valid = !string.isEmpty && string.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
+        let valid = !string.isEmpty && SiteLinks.isToken(string, also: ["-", "_"])
         return valid ? string : nil
     }
 

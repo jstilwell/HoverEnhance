@@ -71,7 +71,7 @@ enum ImageRules {
     private static func imgurPage(_ url: URL) -> [URL] {
         let parts = url.pathComponents.dropFirst()
         guard parts.count == 1, let id = parts.first, [5, 7].contains(id.count),
-              id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) else { return [] }
+              SiteLinks.isToken(id) else { return [] }
         return urls("https://i.imgur.com/\(id).jpg")
     }
 

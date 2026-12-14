@@ -108,7 +108,7 @@ enum GitHub {
 
     private static func isName(_ string: String, allowingDots: Bool) -> Bool {
         (1...100).contains(string.count)
-            && string.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" || (allowingDots && $0 == ".")) }
+            && SiteLinks.isToken(string, also: allowingDots ? ["-", "_", "."] : ["-", "_"])
     }
 
     static func apiURL(for ref: GitHubRef) -> URL {
