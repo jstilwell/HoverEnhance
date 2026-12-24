@@ -20,8 +20,13 @@ All notable changes to this project will be documented in this file.
 - A click just before a preview would have appeared no longer brings it up afterwards.
 - Closing an album's preview with a click or Esc stops the next photo's download.
 - An audio file that claims an impossible sample rate no longer risks crashing the app when its Finder card shows.
-- Finder cards show characters that hide or reverse text as codes in every detail, such as who signed an app, not only in names and paths.
-- Resting on a specially made folder in Finder no longer reaches out to a server its Git files name.
+- Finder cards show characters that hide or reverse text as codes in every detail, such as who signed an app, and catch more of them, such as line breaks and ones that take no room.
+- Resting on a specially made folder in Finder no longer reaches out to a server its Git files name or link to.
+- Finder cards show an audio file's real bit rate, instead of one a thousand times too high.
+- An audio file with thousands of tags, or an app missing its main file, no longer freezes Finder cards.
+- An app changed only in the part another kind of Mac runs no longer passes as its developer's.
+- An app with a file HoverEnhance can't read says "files not checked", instead of "files changed since signing".
+- VoiceOver says where a Finder card's links go, and which app each Quit button is for.
 - Cookies from a site whose name only ends like Reddit's or Letterboxd's are no longer shared with lookups.
 - A download cancelled at the moment it starts no longer leaves its preview waiting.
 - Images and videos with old `http://` addresses preview again, over HTTPS, and so do those on a server at home with a name like `nas.lan`.

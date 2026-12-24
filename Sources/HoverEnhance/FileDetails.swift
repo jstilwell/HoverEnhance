@@ -38,7 +38,7 @@ struct FileDetails: Sendable, Equatable {
     var exposure: Exposure?
     /// "H.264", "AAC".
     var codecs: [String] = []
-    /// Kilobits per second, as Spotlight records it.
+    /// Kilobits per second.
     var bitRate: Double?
     var artist: String?
     var album: String?
@@ -142,7 +142,7 @@ struct FileDetails: Sendable, Equatable {
             details.codecs = attribute(kMDItemCodecs) ?? []
             let total: Double? = attribute(kMDItemTotalBitRate)
             let parts = [attribute(kMDItemVideoBitRate), attribute(kMDItemAudioBitRate)].compactMap { $0 as Double? }
-            details.bitRate = total ?? (parts.isEmpty ? nil : parts.reduce(0, +))
+            details.bitRate = bitRate(indexed: total ?? parts.reduce(0, +), isAudio: values?.contentType?.conforms(to: .audio) == true)
         }
         if options.shows(.music), values?.contentType?.conforms(to: .audio) == true {
             details.artist = (attribute(kMDItemAuthors) as [String]?).map { $0.joined(separator: ", ") }
@@ -281,13 +281,64 @@ struct FileDetails: Sendable, Equatable {
         return stat(url.path(percentEncoded: false), &info) == 0 && info.st_mode & S_IFMT == S_IFREG
     }
 
-    /// Whether the program a bundle names, where there is one, is a plain file.
+    /// Whether what something in `folder` names or links to may be read. A downloaded folder can lead
+    /// anywhere, so one on this Mac can't send HoverEnhance to a server: a network volume, or a folder that
+    /// mounts one when it's opened. Links are followed here a step at a time, since asking macOS about what's
+    /// behind one already goes there.
+    static func mayFollow(_ url: URL, from folder: URL) -> Bool {
+        isOnThisMac(url) || !isOnThisMac(folder)
+    }
+
+    private static func isOnThisMac(_ url: URL) -> Bool {
+        var path = ""
+        var steps = Array(url.absoluteURL.path(percentEncoded: false).split(separator: "/").reversed())
+        var links = 0
+        while let step = steps.popLast() {
+            if step == "." { continue }
+            if step == ".." {
+                path = String(path[..<(path.lastIndex(of: "/") ?? path.startIndex)])
+                continue
+            }
+            let next = "\(path)/\(step)"
+            guard isNamedOnThisMac(next) else { return false }
+            var info = stat()
+            // Nothing there, or nothing this app may see: there's nothing to read either.
+            guard lstat(next, &info) == 0 else { return true }
+            if info.st_mode & S_IFMT == S_IFLNK {
+                links += 1
+                guard links <= 32, let target = try? FileManager.default.destinationOfSymbolicLink(atPath: next) else { return false }
+                if target.hasPrefix("/") { path = "" }
+                steps += target.split(separator: "/").reversed()
+            } else {
+                path = next
+            }
+        }
+        return (try? URL(filePath: path.isEmpty ? "/" : path).resourceValues(forKeys: [.volumeIsLocalKey]))?.volumeIsLocal ?? false
+    }
+
+    /// Told by name alone: even asking about something in these can mount the server it names. macOS also
+    /// takes a prefix like "/.nofollow" off a path, whatever comes after it.
+    private static func isNamedOnThisMac(_ path: String) -> Bool {
+        var parts = path.lowercased().split(separator: "/")
+        if parts.starts(with: ["system", "volumes", "data"]) { parts.removeFirst(3) }
+        guard let first = parts.first else { return true }
+        return !["net", "home", "network"].contains(first) && !first.hasPrefix(".")
+    }
+
+    /// Whether every file macOS may take for a bundle's program, where there is one, is a plain file. With
+    /// no name in its Info.plist, macOS falls back to an older key, and then to the bundle's own name.
     static func hasReadableProgram(_ bundle: URL) -> Bool {
-        guard let info = CFBundleCopyInfoDictionaryInDirectory(bundle as CFURL) as? [String: Any],
-              let name = info[kCFBundleExecutableKey as String] as? String else { return true }
-        // A Mac bundle keeps it in Contents/MacOS, an iOS-style one at the top.
-        return [bundle.appending(path: "Contents/MacOS").appending(path: name), bundle.appending(path: name)].allSatisfy { program in
-            !FileManager.default.fileExists(atPath: program.path(percentEncoded: false)) || isRegularFile(program)
+        let info = CFBundleCopyInfoDictionaryInDirectory(bundle as CFURL) as? [String: Any] ?? [:]
+        let names = [info[kCFBundleExecutableKey as String] as? String, info["NSExecutable"] as? String, bundle.deletingPathExtension().lastPathComponent]
+        // A Mac bundle keeps it in Contents/MacOS, an old one in Versions, and an iOS-style one at the top.
+        let places = ["Contents/MacOS", "Versions/Current", ""].map { $0.isEmpty ? bundle : bundle.appending(path: $0) }
+        return names.compactMap { $0 }.allSatisfy { name in
+            !name.contains("/") && places.map { $0.appending(path: name) }.allSatisfy { program in
+                guard mayFollow(program, from: bundle) else { return false }
+                var isFolder: ObjCBool = false
+                return !FileManager.default.fileExists(atPath: program.path(percentEncoded: false), isDirectory: &isFolder)
+                    || isFolder.boolValue || isRegularFile(program)
+            }
         }
     }
 
@@ -364,6 +415,13 @@ struct FileDetails: Sendable, Equatable {
     /// "24 fps", "29.97 fps".
     static func formatFrameRate(_ rate: Double) -> String {
         (rate.rounded() == rate ? String(Int(rate)) : String(format: "%.2f", rate)) + " fps"
+    }
+
+    /// Kilobits per second from what Spotlight has: its audio importer records bits, and its video importer
+    /// kilobits. Nil for none, and for what no media has: any file can carry a value of its own.
+    static func bitRate(indexed value: Double, isAudio: Bool) -> Double? {
+        let kilobits = isAudio ? value / 1000 : value
+        return kilobits > 0 && kilobits < 1e9 ? kilobits : nil
     }
 
     /// "658 kbps", "4.2 Mbps".

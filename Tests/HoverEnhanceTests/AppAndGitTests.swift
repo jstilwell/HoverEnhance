@@ -23,7 +23,8 @@ private final class Scratch {
     }
 }
 
-struct AppBundleInfoTests {
+/// One at a time: checking one app's files drops the checks still waiting for another's.
+@Suite(.serialized) struct AppBundleInfoTests {
     private let finder = URL(filePath: "/System/Library/CoreServices/Finder.app")
 
     @Test func systemAppsHaveVersionsAndArchitectures() throws {
@@ -75,6 +76,46 @@ struct AppBundleInfoTests {
         let changed = try app("Changed")
         try Data("changed".utf8).write(to: changed.appending(path: "Contents/Resources/notes.txt"))
         #expect(AppBundleInfo.signature(of: changed) == "Ad hoc, no developer · files changed since signing")
+
+        // A file that can't be read isn't one that changed.
+        let locked = try app("Locked")
+        let notes = locked.appending(path: "Contents/Resources/notes.txt").path(percentEncoded: false)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: notes)
+        #expect(AppBundleInfo.signature(of: locked) == "Ad hoc, no developer · files not checked")
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: notes)
+
+        // The Intel half of a program is checked too, though this Mac may not run it. It comes first in /usr/bin/true.
+        let half = try app("Half")
+        let program = try FileHandle(forUpdating: half.appending(path: "Contents/MacOS/Half"))
+        try program.seek(toOffset: 16_500)
+        try program.write(contentsOf: Data([0xFF]))
+        try program.close()
+        #expect(AppBundleInfo.signature(of: half) != "Ad hoc, no developer")
+    }
+
+    @Test func aCheckThatNeverEndsDoesntHoldUpTheRest() throws {
+        let scratch = try Scratch()
+        // Not named .app, so nothing on this Mac registers it.
+        func bundle(_ name: String) throws -> URL {
+            let bundle = scratch.folder.appending(path: name, directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: bundle.appending(path: "Contents/MacOS"), withIntermediateDirectories: true)
+            let plist: [String: Any] = ["CFBundleIdentifier": "test.\(name)", "CFBundleExecutable": name]
+            try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0).write(to: bundle.appending(path: "Contents/Info.plist"))
+            try FileManager.default.copyItem(at: URL(filePath: "/usr/bin/true"), to: bundle.appending(path: "Contents/MacOS/\(name)"))
+            #expect(try scratch.run("/usr/bin/codesign", ["--force", "--sign", "-", bundle.path(percentEncoded: false)]) == 0)
+            return bundle
+        }
+        let stuck = try bundle("Stuck"), good = try bundle("Good")
+        // Reading a named pipe waits for something to write to it.
+        let seal = stuck.appending(path: "Contents/_CodeSignature/CodeResources").path(percentEncoded: false)
+        try FileManager.default.removeItem(atPath: seal)
+        #expect(mkfifo(seal, 0o600) == 0)
+        defer {
+            let writer = open(seal, O_WRONLY | O_NONBLOCK)
+            if writer >= 0 { close(writer) }
+        }
+        #expect(AppBundleInfo.FileSeals.check(stuck, timeout: 0.3) == nil)
+        #expect(AppBundleInfo.FileSeals.check(good, timeout: 5, stuckAfter: 0.1) == .intact)
     }
 
     @Test func appRowsAndASignatureStillLoading() throws {
@@ -154,11 +195,6 @@ struct GitRepositoryTests {
 
         #expect(GitRepository.read(repo) == GitRepository(head: .branch("main"), remote: "https://github.com/someone/project.git"))
 
-        // A repository on this Mac can't send the app to a server.
-        #expect(!GitRepository.mayFollow(URL(filePath: "/net/server/share/.git"), from: scratch.folder))
-        #expect(!GitRepository.mayFollow(URL(filePath: "/System/Volumes/Data/home/someone/.git"), from: scratch.folder))
-        #expect(GitRepository.mayFollow(scratch.folder.appending(path: "elsewhere"), from: scratch.folder))
-
         // A worktree's .git is a file pointing at the real one; its remote comes from the main repository.
         let worktree = scratch.folder.appending(path: "worktree", directoryHint: .isDirectory)
         try run(["worktree", "add", "-q", "-b", "side", worktree.path(percentEncoded: false)])
@@ -167,6 +203,27 @@ struct GitRepositoryTests {
         #expect(GitRepository.read(URL(filePath: String(worktree.path(percentEncoded: false).dropLast())))?.head == .branch("side"))
 
         #expect(GitRepository.read(scratch.folder) == nil)
+    }
+
+    @Test func linksInARepositoryArentFollowedToAServer() throws {
+        // No server to reach here, so the links lead to files that are there by a path the app doesn't take.
+        let scratch = try Scratch()
+        let repo = scratch.folder.appending(path: "repo", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: repo.appending(path: ".git"), withIntermediateDirectories: true)
+        try Data("ref: refs/heads/main\n".utf8).write(to: repo.appending(path: ".git/HEAD"))
+        let real = try #require(realpath(scratch.folder.path(percentEncoded: false), nil).map { pointer in defer { free(pointer) }; return String(cString: pointer) })
+        try Data("[remote \"origin\"]\n\turl = https://example.com/a.git\n".utf8).write(to: scratch.folder.appending(path: "config"))
+        try FileManager.default.createSymbolicLink(atPath: repo.appending(path: ".git/config").path(percentEncoded: false), withDestinationPath: "/.nofollow\(real)/config")
+        #expect(GitRepository.read(repo) == GitRepository(head: .branch("main"), remote: nil))
+        let linked = scratch.folder.appending(path: "linked", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: linked, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(atPath: linked.appending(path: ".git").path(percentEncoded: false), withDestinationPath: "/.nofollow\(real)/repo/.git")
+        #expect(GitRepository.read(linked) == nil)
+        // One that stays on this Mac is.
+        let local = scratch.folder.appending(path: "local", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: local, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(atPath: local.appending(path: ".git").path(percentEncoded: false), withDestinationPath: "../repo/.git")
+        #expect(GitRepository.read(local)?.head == .branch("main"))
     }
 
     @Test func aCommonDirectoryIsFoundInsideTheGitDirectory() throws {

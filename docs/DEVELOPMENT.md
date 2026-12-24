@@ -85,12 +85,15 @@ app).
   zip's central directory, `AppBundleInfo` an app's Info.plist and signature (a developer's name only
   from a certificate Apple issued), and `GitRepository` a
   repository's branch and remote from its `.git`. Git itself is never run: a repository's settings
-  can make it run commands, and a hovered folder can come from anywhere. Only regular files are
-  opened (`FileDetails.isRegularFile`): a named pipe would wait forever for a writer. `FileUsers` finds apps
+  can make it run commands, and a hovered folder can come from anywhere. For the same reason a path or
+  link in one isn't followed to a server (`FileDetails.mayFollow`). Only regular files are
+  opened (`FileDetails.isRegularFile`): a named pipe would wait forever for a writer. An app's files are
+  checked against its signature, for every kind of Mac it runs on, in `AppBundleInfo.FileSeals`. `FileUsers` finds apps
   whose windows show the file (`AXDocument`) and processes that hold it open, map it, or work in it
   (`proc_listpidspath`), and quits them. The card grows as slower details fill in
   (`CardHostingView`). `MediaMetadata` reads audio and video files' own tags (ID3, iTunes,
-  QuickTime) and tracks with AVFoundation, since Spotlight often hasn't. Images, videos, and audio
+  QuickTime) and tracks with AVFoundation, since Spotlight often hasn't, but not tags so big or so
+  many that AVFoundation would take minutes. Images, videos, and audio
   show large in `FileMediaCardView`, with the card beside or below them as `FileMediaLayout`
   decides; songs play through `VideoPlayback` too. Songs and videos have a `TransportBar` under them,
   following the player through a `MediaTransport`; AVKit's own controls show only while the cursor is

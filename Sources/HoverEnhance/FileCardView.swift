@@ -91,10 +91,11 @@ private struct DetailValue: View {
             } else {
                 text
             }
-            if case .link(_, let url) = row.value {
+            if case .link(let name, let url) = row.value {
                 Button { NSWorkspace.shared.open(url) } label: { Image(systemName: "arrow.up.right.square") }
                     .buttonStyle(.link)
                     .help(url.absoluteString)
+                    .accessibilityLabel("Open \(name)")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -268,5 +269,7 @@ private struct QuitButton: View {
             }
         }
         .controlSize(.small)
+        // Which app: a card can list several.
+        .accessibilityHint(user.name)
     }
 }

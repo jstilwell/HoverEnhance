@@ -43,16 +43,77 @@ struct MediaMetadata: Sendable, Equatable {
     /// one can claim 256 MB, mostly as private data no card shows.
     static let largestID3Tag = 16 << 20
 
+    /// The most ID3 frames read: AVFoundation's time grows with about the cube of how many there are, and it
+    /// can't be stopped. A thousand take a third of a second, ten thousand many minutes, and a song has dozens.
+    static let mostID3Frames = 500
+
+    /// Whether a file's tags are quick to read, and small enough to.
+    /// shortcut: only ID3 tags are checked; an MP4's are read whatever their size.
+    static func readsTags(of url: URL) -> Bool {
+        guard let file = try? FileHandle(forReadingFrom: url) else { return true }
+        defer { try? file.close() }
+        func read(_ count: Int, at offset: UInt64) -> Data {
+            guard (try? file.seek(toOffset: offset)) != nil else { return Data() }
+            return (try? file.read(upToCount: count)) ?? Data()
+        }
+        guard let start = id3Start({ read($0, at: $1) }), let size = id3Size(read(10, at: start)) else { return true }
+        return size <= largestID3Tag && id3Frames(read(10 + size, at: start)) <= mostID3Frames
+    }
+
+    /// Where a file's ID3 tag starts: at the beginning, or in an AIFF or WAV in a chunk of its own.
+    private static func id3Start(_ read: (Int, UInt64) -> Data) -> UInt64? {
+        let form = String(decoding: read(4, 0), as: UTF8.self)
+        guard form == "FORM" || form == "RIFF" else { return 0 }
+        var offset: UInt64 = 12
+        // More chunks than any real file has.
+        for _ in 0 ..< 1000 {
+            let header = [UInt8](read(8, offset))
+            guard header.count == 8 else { return nil }
+            if String(decoding: header[..<4], as: UTF8.self).uppercased() == "ID3 " { return offset + 8 }
+            let size = (form == "FORM" ? Array(header[4...]) : header[4...].reversed()).reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
+            offset += 8 + size + size % 2
+        }
+        return nil
+    }
+
+    /// How many frames an ID3 tag holds. Taggers disagree about how sizes are written and where frames start,
+    /// so it's the most that any reading of it gives, up to just past `mostID3Frames`.
+    static func id3Frames(_ tag: Data) -> Int {
+        let raw = [UInt8](tag)
+        guard raw.count > 20 else { return 0 }
+        let isOld = raw[3] <= 2
+        let (idLength, sizeLength, headerLength) = isOld ? (3, 3, 6) : (4, 4, 10)
+        func frames(_ bytes: [UInt8], from start: Int, sizeBits: Int) -> Int {
+            var offset = start, count = 0
+            while offset + headerLength <= bytes.count, bytes[offset] != 0, count <= mostID3Frames {
+                let size = bytes[(offset + idLength) ..< (offset + idLength + sizeLength)].reduce(0) { $0 << sizeBits | Int($1) }
+                offset += headerLength + size
+                count += 1
+            }
+            return count
+        }
+        // "Unsynchronized" tags have a zero put after each 0xFF.
+        var plain = raw
+        if raw[5] & 0x80 != 0 {
+            plain = []
+            plain.reserveCapacity(raw.count)
+            for byte in raw where !(byte == 0 && plain.last == 0xFF && plain.count > 10) { plain.append(byte) }
+        }
+        return [raw, plain].flatMap { bytes -> [Int] in
+            var starts = [10]
+            if raw[5] & 0x40 != 0, !isOld {
+                // An extended header comes first, whose size counts itself in version 4 and not in 3.
+                let sizes = [7, 8].map { bits in bytes[10 ..< 14].reduce(0) { $0 << bits | Int($1) } }
+                starts += sizes.flatMap { [10 + $0, 14 + $0] }
+            }
+            return starts.flatMap { start in [7, 8].map { frames(bytes, from: start, sizeBits: $0) } }
+        }.max() ?? 0
+    }
+
     /// Nil for files AVFoundation can't open, or that have nothing to say.
     static func read(_ url: URL) async -> MediaMetadata? {
         let asset = AVURLAsset(url: url)
-        // shortcut: only ID3 tags are sized first; an MP4's tags are read whatever their size.
-        let header = (try? FileHandle(forReadingFrom: url)).flatMap { handle in
-            defer { try? handle.close() }
-            return try? handle.read(upToCount: 10)
-        }
-        let readsTags = header.flatMap(id3Size).map { $0 <= largestID3Tag } ?? true
-        let loaded = readsTags
+        let loaded = readsTags(of: url)
             ? try? await asset.load(.metadata, .tracks, .duration)
             : (try? await asset.load(.tracks, .duration)).map { ([AVMetadataItem](), $0, $1) }
         guard let (items, tracks, duration) = loaded else { return nil }

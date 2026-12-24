@@ -38,6 +38,53 @@ struct MediaMetadataTests {
         #expect(MediaMetadata.id3Size(Data("not a tag!".utf8)) == nil)
     }
 
+    @Test func tagsThatWouldTakeTooLongArentRead() throws {
+        // AVFoundation's time grows with about the cube of how many frames a tag has: 122 KB of them took minutes.
+        func syncsafe(_ n: Int) -> Data { Data([21, 14, 7, 0].map { UInt8(n >> $0 & 0x7F) }) }
+        func bigEndian(_ n: Int, _ count: Int = 4) -> Data { Data((0..<count).reversed().map { UInt8(n >> ($0 * 8) & 0xFF) }) }
+        func tag(_ frames: Int, version: UInt8 = 4, flags: UInt8 = 0, extra: Data = Data()) -> Data {
+            let text = Data([0]) + Data(repeating: 0x41, count: 199)
+            let frame = switch version {
+            case 2: Data("TT2".utf8) + bigEndian(text.count, 3) + text
+            case 3: Data("TIT2".utf8) + bigEndian(text.count) + Data([0, 0]) + text
+            default: Data("TIT2".utf8) + syncsafe(text.count) + Data([0, 0]) + text
+            }
+            let body = extra + (0..<frames).reduce(into: Data()) { data, _ in data += frame } + Data(count: 64)
+            return Data("ID3".utf8) + Data([version, 0, flags]) + syncsafe(body.count) + body
+        }
+        for version: UInt8 in [2, 3, 4] {
+            #expect(MediaMetadata.id3Frames(tag(40, version: version)) == 40, "\(version)")
+            #expect(MediaMetadata.id3Frames(tag(2_000, version: version)) > MediaMetadata.mostID3Frames, "\(version)")
+        }
+        // Behind an extended header, whose size counts itself in version 4 and not in 3.
+        #expect(MediaMetadata.id3Frames(tag(2_000, version: 4, flags: 0x40, extra: syncsafe(6) + Data([1, 0]))) > MediaMetadata.mostID3Frames)
+        #expect(MediaMetadata.id3Frames(tag(2_000, version: 3, flags: 0x40, extra: bigEndian(6) + Data(count: 6))) > MediaMetadata.mostID3Frames)
+
+        let folder = FileManager.default.temporaryDirectory.appending(path: "HoverEnhanceTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func readsTags(_ contents: Data) throws -> Bool {
+            let file = folder.appending(path: UUID().uuidString)
+            try contents.write(to: file)
+            return MediaMetadata.readsTags(of: file)
+        }
+        #expect(try readsTags(tag(40)))
+        #expect(try !readsTags(tag(2_000)))
+        let huge = Data("ID3".utf8) + Data([4, 0, 0, 0x7F, 0x7F, 0x7F, 0x7F])
+        #expect(try !readsTags(huge))
+        #expect(try readsTags(Data("not media".utf8)))
+        // In an AIFF or WAV the tag is in a chunk of its own, after others.
+        for (form, kind, name) in [("FORM", "AIFF", "ID3 "), ("RIFF", "WAVE", "id3 ")] {
+            func chunk(_ id: String, _ data: Data) -> Data {
+                Data(id.utf8) + (form == "FORM" ? bigEndian(data.count) : Data(bigEndian(data.count).reversed())) + data + Data(count: data.count % 2)
+            }
+            func file(_ tag: Data) -> Data { chunk(form, Data(kind.utf8) + chunk("COMM", Data(count: 17)) + chunk(name, tag)) }
+            #expect(try readsTags(file(tag(40))), "\(kind)")
+            #expect(try !readsTags(file(tag(2_000))), "\(kind)")
+            #expect(try !readsTags(file(huge)), "\(kind)")
+        }
+    }
+
     @Test func untaggedAudioStillHasItsFormat() async throws {
         let metadata = try #require(await MediaMetadata.read(try fixture("untagged.mp3")))
         #expect(metadata.title == nil && metadata.artist == nil && metadata.artwork == nil)

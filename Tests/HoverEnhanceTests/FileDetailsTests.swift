@@ -57,11 +57,71 @@ struct FileDetailsTests {
         try withNamedPipe("Bad", in: bundle.appending(path: "Contents/MacOS")) { _ in
             #expect(!FileDetails.hasReadableProgram(bundle))
         }
+        // macOS falls back to an older key, and to the bundle's own name, in these places.
+        func info(_ keys: String) throws {
+            try Data(#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>a.b</string>\#(keys)</dict></plist>"#.utf8)
+                .write(to: bundle.appending(path: "Contents/Info.plist"))
+        }
+        try FileManager.default.removeItem(at: bundle.appending(path: "Contents/MacOS/Bad"))
+        try info("")
+        #expect(FileDetails.hasReadableProgram(bundle))
+        try FileManager.default.createDirectory(at: bundle.appending(path: "Versions/Current"), withIntermediateDirectories: true)
+        for place in ["Contents/MacOS", "Versions/Current", ""] {
+            try withNamedPipe("Bad", in: bundle.appending(path: place)) { _ in
+                #expect(!FileDetails.hasReadableProgram(bundle), "\(place)")
+            }
+            try FileManager.default.removeItem(at: bundle.appending(path: place).appending(path: "Bad"))
+        }
+        try info("<key>NSExecutable</key><string>Old</string>")
+        try withNamedPipe("Old", in: bundle.appending(path: "Contents/MacOS")) { _ in
+            #expect(!FileDetails.hasReadableProgram(bundle))
+        }
+        // A program named outside the bundle, or linked to a server.
+        try info("<key>CFBundleExecutable</key><string>../../../net/server/program</string>")
+        #expect(!FileDetails.hasReadableProgram(bundle))
+        try info("<key>CFBundleExecutable</key><string>Linked</string>")
+        try FileManager.default.createSymbolicLink(atPath: bundle.appending(path: "Contents/MacOS/Linked").path(percentEncoded: false), withDestinationPath: "/net/server/program")
+        #expect(!FileDetails.hasReadableProgram(bundle))
         // A link to a file is read as the file.
         let file = try scratch.file("real.txt")
         let link = scratch.folder.appending(path: "link.txt")
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
         #expect(FileDetails.isRegularFile(file) && FileDetails.isRegularFile(link) && !FileDetails.isRegularFile(scratch.folder))
+    }
+
+    @Test func linksCantLeadToAServer() throws {
+        let scratch = try Scratch()
+        let folder = scratch.folder
+        func link(_ name: String, to path: String) throws -> URL {
+            let link = folder.appending(path: name)
+            try FileManager.default.createSymbolicLink(atPath: link.path(percentEncoded: false), withDestinationPath: path)
+            return link
+        }
+        #expect(!FileDetails.mayFollow(URL(filePath: "/net/server/share/.git"), from: folder))
+        #expect(!FileDetails.mayFollow(URL(filePath: "/System/Volumes/Data/home/someone/.git"), from: folder))
+        // Prefixes macOS takes off a path before following it.
+        #expect(!FileDetails.mayFollow(URL(filePath: "/.nofollow/net/server/share"), from: folder))
+        #expect(!FileDetails.mayFollow(URL(filePath: "/.resolve/1/net/server/share"), from: folder))
+        #expect(FileDetails.mayFollow(folder.appending(path: "elsewhere"), from: folder))
+        // Through links, one leading to another, or to a folder above.
+        let outside = try link("outside", to: "/net/server")
+        #expect(!FileDetails.mayFollow(outside, from: folder))
+        #expect(!FileDetails.mayFollow(outside.appending(path: "share/HEAD"), from: folder))
+        #expect(!FileDetails.mayFollow(try link("twice", to: "outside"), from: folder))
+        #expect(!FileDetails.mayFollow(try link("up", to: String(repeating: "../", count: 20) + "net/server"), from: folder))
+        #expect(FileDetails.mayFollow(try link("inside", to: "elsewhere"), from: folder))
+        let loop = try link("loop", to: "loop")
+        #expect(!FileDetails.mayFollow(loop, from: folder))
+    }
+
+    @Test func bitRatesAreInKilobits() {
+        // Spotlight's audio importer records bits per second, and its video importer kilobits.
+        #expect(FileDetails.bitRate(indexed: 192_000, isAudio: true) == 192)
+        #expect(FileDetails.bitRate(indexed: 1_365, isAudio: false) == 1_365)
+        // Any file can carry a value of its own, and one like these would crash the app when it's shown.
+        for value in [Double.infinity, -.infinity, .nan, -1e300, 1e300, 0] {
+            #expect(FileDetails.bitRate(indexed: value, isAudio: false) == nil, "\(value)")
+        }
     }
 
     @Test func filesHaveKindSizeAndDates() throws {
