@@ -325,26 +325,37 @@ struct FileDetails: Sendable, Equatable {
         return !["net", "home", "network"].contains(first) && !first.hasPrefix(".")
     }
 
-    /// Whether every file macOS may take for a bundle's Info.plist or program, where there is one, is a
-    /// plain file. With no name in its Info.plist, macOS falls back to an older key, and then to the
-    /// bundle's own name.
-    static func hasReadableProgram(_ bundle: URL) -> Bool {
-        func isReadable(_ path: String) -> Bool {
-            let file = bundle.appending(path: path)
-            guard mayFollow(file, from: bundle) else { return false }
-            var isFolder: ObjCBool = false
-            return !FileManager.default.fileExists(atPath: file.path(percentEncoded: false), isDirectory: &isFolder)
-                || isFolder.boolValue || isRegularFile(file)
+    /// Whether everything macOS may read to describe a bundle is a plain file on this Mac: its Info.plist,
+    /// program, and signature, in each folder it looks for them in.
+    static func hasReadableProgram(_ bundle: URL, isWrapped: Bool = false) -> Bool {
+        let manager = FileManager.default
+        let homes = [".", "Contents", "Versions/Current", "Versions/Current/Resources"]
+        for place in homes + homes.map({ $0 + "/_CodeSignature" }) + ["Contents/MacOS", "Resources", "Support Files"] {
+            let folder = bundle.appending(path: place)
+            guard mayFollow(folder, from: bundle) else { return false }
+            guard manager.fileExists(atPath: folder.path(percentEncoded: false)) else { continue }
+            guard let items = try? manager.contentsOfDirectory(at: folder.resolvingSymlinksInPath(), includingPropertiesForKeys: [.fileResourceTypeKey])
+            else { return false }
+            for item in items {
+                switch (try? item.resourceValues(forKeys: [.fileResourceTypeKey]))?.fileResourceType {
+                case .regular, .directory: continue
+                case .symbolicLink:
+                    guard mayFollow(item, from: bundle) else { return false }
+                    var isFolder: ObjCBool = false
+                    let leadsSomewhere = manager.fileExists(atPath: item.path(percentEncoded: false), isDirectory: &isFolder)
+                    guard !leadsSomewhere || isFolder.boolValue || isRegularFile(item) else { return false }
+                default: return false
+                }
+            }
         }
-        // The Info.plist itself first, in each place macOS looks for one.
-        let homes = ["Contents", "Resources", "Versions/Current/Resources", "Support Files", "."]
-        guard homes.allSatisfy({ isReadable("\($0)/Info.plist") && isReadable("\($0)/Info-macos.plist") }) else { return false }
+        // An iPhone app on a Mac is a link to the real one, which is read in its place.
+        let wrapped = bundle.appending(path: "WrappedBundle")
+        if manager.fileExists(atPath: wrapped.path(percentEncoded: false)) {
+            guard !isWrapped, hasReadableProgram(wrapped.resolvingSymlinksInPath(), isWrapped: true) else { return false }
+        }
+        // A program is named, not placed, or it could be anywhere. macOS falls back to an older key for it.
         let info = CFBundleCopyInfoDictionaryInDirectory(bundle as CFURL) as? [String: Any] ?? [:]
-        let names = [info[kCFBundleExecutableKey as String] as? String, info["NSExecutable"] as? String, bundle.deletingPathExtension().lastPathComponent]
-        // A Mac bundle keeps it in Contents/MacOS, an old one in Versions, and an iOS-style one at the top.
-        return names.compactMap { $0 }.allSatisfy { name in
-            !name.contains("/") && ["Contents/MacOS", "Versions/Current", "."].allSatisfy { isReadable("\($0)/\(name)") }
-        }
+        return [kCFBundleExecutableKey as String, "NSExecutable"].allSatisfy { !(info[$0] as? String ?? "").contains("/") }
     }
 
     /// Dimensions, camera, and exposure from the image's header, for what Spotlight didn't have.

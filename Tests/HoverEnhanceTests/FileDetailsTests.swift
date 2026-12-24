@@ -26,7 +26,8 @@ struct FileDetailsTests {
         #expect(mkfifo(pipe.path(percentEncoded: false), 0o600) == 0)
         let done = DispatchSemaphore(value: 0)
         DispatchQueue.global().async { body(pipe); done.signal() }
-        let finished = done.wait(timeout: .now() + 5) == .success
+        // A read that waits does so for good; a busy machine only takes a while.
+        let finished = done.wait(timeout: .now() + 30) == .success
         let writer = open(pipe.path(percentEncoded: false), O_WRONLY | O_NONBLOCK)
         if writer >= 0 { close(writer) }
         #expect(finished, "reading \(name) waited for a writer")
@@ -76,12 +77,16 @@ struct FileDetailsTests {
         try withNamedPipe("Old", in: bundle.appending(path: "Contents/MacOS")) { _ in
             #expect(!FileDetails.hasReadableProgram(bundle))
         }
+        try FileManager.default.removeItem(at: bundle.appending(path: "Contents/MacOS/Old"))
+        #expect(FileDetails.hasReadableProgram(bundle))
         // A program named outside the bundle, or linked to a server.
         try info("<key>CFBundleExecutable</key><string>../../../net/server/program</string>")
         #expect(!FileDetails.hasReadableProgram(bundle))
         try info("<key>CFBundleExecutable</key><string>Linked</string>")
         try FileManager.default.createSymbolicLink(atPath: bundle.appending(path: "Contents/MacOS/Linked").path(percentEncoded: false), withDestinationPath: "/net/server/program")
         #expect(!FileDetails.hasReadableProgram(bundle))
+        try FileManager.default.removeItem(at: bundle.appending(path: "Contents/MacOS/Linked"))
+        #expect(FileDetails.hasReadableProgram(bundle))
         // Nor is what names it, wherever macOS looks for that.
         let plist = bundle.appending(path: "Contents/Info.plist")
         try FileManager.default.removeItem(at: plist)
@@ -94,6 +99,30 @@ struct FileDetailsTests {
                 #expect(!FileDetails.hasReadableProgram(bundle), "\(place)")
             }
             try FileManager.default.removeItem(at: bundle.appending(path: place).appending(path: "Info.plist"))
+        }
+        #expect(FileDetails.hasReadableProgram(bundle))
+        // Nor are the files of a signature, or anything in a folder that can't be looked through.
+        for place in ["Contents/_CodeSignature", "_CodeSignature", "Versions/Current/_CodeSignature"] {
+            let folder = bundle.appending(path: place)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try withNamedPipe("CodeSignature", in: folder) { _ in
+                #expect(!FileDetails.hasReadableProgram(bundle), "\(place)")
+            }
+            try FileManager.default.removeItem(at: folder)
+        }
+        #expect(FileDetails.hasReadableProgram(bundle))
+        let programs = bundle.appending(path: "Contents/MacOS").path(percentEncoded: false)
+        try FileManager.default.setAttributes([.posixPermissions: 0o300], ofItemAtPath: programs)
+        #expect(!FileDetails.hasReadableProgram(bundle))
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: programs)
+        // An iPhone app on a Mac is a link to the real one, which is what's read.
+        let phone = scratch.folder.appending(path: "Phone", directoryHint: .isDirectory)
+        let inner = phone.appending(path: "Wrapper/Inner")
+        try FileManager.default.createDirectory(at: inner, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(atPath: phone.appending(path: "WrappedBundle").path(percentEncoded: false), withDestinationPath: "Wrapper/Inner")
+        #expect(FileDetails.hasReadableProgram(phone))
+        try withNamedPipe("Inner", in: inner) { _ in
+            #expect(!FileDetails.hasReadableProgram(phone))
         }
         // A link to a file is read as the file.
         let file = try scratch.file("real.txt")

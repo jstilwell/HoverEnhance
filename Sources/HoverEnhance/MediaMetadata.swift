@@ -47,7 +47,7 @@ struct MediaMetadata: Sendable, Equatable {
     /// can't be stopped. A thousand take a third of a second, ten thousand many minutes, and a song has dozens.
     static let mostID3Frames = 500
 
-    /// Whether a file's tags are quick to read, and small enough to.
+    /// Whether a file's tags are quick to read, and small enough to: those in every place macOS may find them.
     /// shortcut: only ID3 tags are checked; an MP4's are read whatever their size.
     static func readsTags(of url: URL) -> Bool {
         guard let file = try? FileHandle(forReadingFrom: url) else { return true }
@@ -56,26 +56,46 @@ struct MediaMetadata: Sendable, Equatable {
             guard (try? file.seek(toOffset: offset)) != nil else { return Data() }
             return (try? file.read(upToCount: count)) ?? Data()
         }
-        var start: UInt64 = 0
-        let form = String(decoding: read(4, at: 0), as: UTF8.self)
-        if ["FORM", "RIFF"].contains(form) {
-            // An AIFF or WAV has its tag in a chunk of its own, of which only the first is read.
-            start = 12
-            var chunks = 0
-            while true {
+        // Shared by all of a file's tags, so many can't add up to a long read.
+        var left = largestID3Tag
+        func isQuick(at start: UInt64) -> Bool {
+            guard let size = id3Size(read(10, at: start)) else { return true }
+            left -= size
+            return left >= 0 && id3Frames(read(10 + size, at: start)) <= mostID3Frames
+        }
+        // macOS looks through the first 64 KB of an MP3 or AAC file.
+        let opening = read(1 << 17, at: 0)
+        let form = String(decoding: opening.prefix(4), as: UTF8.self)
+        switch form {
+        case "RF64", "BW64":
+            // shortcut: WAVs over 4 GB show no tags, until their other way of writing sizes is read here.
+            return false
+        case "FORM", "RIFF":
+            // An AIFF or WAV has its tag in a chunk of its own: the first that macOS takes for one.
+            var start: UInt64 = 12
+            for _ in 0 ..< 1000 {
                 let header = [UInt8](read(8, at: start))
                 guard header.count == 8 else { return true }
                 start += 8
-                if String(decoding: header[..<4], as: UTF8.self).uppercased() == "ID3 " { break }
-                // More than any real file has: a tag hidden behind them isn't worth looking for, or reading.
-                chunks += 1
-                guard chunks < 1000 else { return false }
+                if String(decoding: header[..<4], as: UTF8.self).uppercased() == "ID3 ", !isQuick(at: start) { return false }
                 let size = (form == "FORM" ? Array(header[4...]) : header[4...].reversed()).reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
                 start += size + size % 2
             }
+            // More than any real file has: a tag hidden behind them isn't worth looking for, or reading.
+            return false
+        case "fLaC", "OggS", "caff":
+            return true
+        default:
+            // An MP4 has tags of its own, and those letters in it are only chance.
+            guard opening.dropFirst(4).prefix(4) != Data("ftyp".utf8) else { return true }
+            var from = 0
+            while let found = opening.range(of: Data("ID3".utf8), in: from ..< opening.count) {
+                // Version 1 went by "TAG"; anything later is read as a tag, and only the first is.
+                if found.upperBound < opening.count, opening[found.upperBound] >= 2 { return isQuick(at: UInt64(found.lowerBound)) }
+                from = found.upperBound
+            }
+            return true
         }
-        guard let size = id3Size(read(10, at: start)) else { return true }
-        return size <= largestID3Tag && id3Frames(read(10 + size, at: start)) <= mostID3Frames
     }
 
     /// How many frames an ID3 tag holds. Taggers disagree about how sizes are written and where frames start,

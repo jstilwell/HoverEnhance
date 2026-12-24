@@ -82,6 +82,15 @@ struct MediaMetadataTests {
         let huge = Data("ID3".utf8) + Data([4, 0, 0, 0x7F, 0x7F, 0x7F, 0x7F])
         #expect(try !readsTags(huge))
         #expect(try readsTags(Data("not media".utf8)))
+        // macOS also finds one a little way in, and uses the first there is.
+        let sound = Data(repeating: 0x55, count: 60_000)
+        #expect(try readsTags(sound + tag(40)))
+        #expect(try !readsTags(sound + tag(2_000)))
+        #expect(try readsTags(tag(40) + tag(2_000)))
+        // Not in a container with tags of its own, where those letters are only chance.
+        #expect(try readsTags(Data([0, 0, 0, 24]) + Data("ftypM4A ".utf8) + sound + huge))
+        // The large kinds of WAV keep their sizes elsewhere, so they aren't read.
+        for form in ["RF64", "BW64"] { #expect(try !readsTags(Data(form.utf8) + sound), "\(form)") }
         // In an AIFF or WAV the tag is in a chunk of its own, after others.
         for (form, kind, name) in [("FORM", "AIFF", "ID3 "), ("RIFF", "WAVE", "id3 ")] {
             func chunk(_ id: String, _ data: Data) -> Data {
@@ -91,6 +100,10 @@ struct MediaMetadataTests {
             #expect(try readsTags(file(tag(40))), "\(kind)")
             #expect(try !readsTags(file(tag(2_000))), "\(kind)")
             #expect(try !readsTags(file(huge)), "\(kind)")
+            // One that isn't a tag, or is an empty one, is passed over for the next.
+            for first in [Data("not a tag".utf8), Data(), tag(0)] {
+                #expect(try !readsTags(chunk(form, Data(kind.utf8) + chunk("ID3 ", first) + chunk(name, tag(2_000)))), "\(kind)")
+            }
             // Behind more chunks than any real file has, it isn't looked for, and so not read.
             let many = (0..<1_100).reduce(into: Data()) { data, _ in data += chunk("JUNK", Data()) }
             #expect(try !readsTags(chunk(form, Data(kind.utf8) + many + chunk(name, tag(2_000)))), "\(kind)")
