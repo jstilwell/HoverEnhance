@@ -38,6 +38,8 @@ final class PreviewController {
     private var lastScrollHandled = Date.distantPast
     /// A menu bar item clicked opens its own menu, and its popup stays away until that closes.
     private var menuBarClicks = MenuBarClicks()
+    /// Esc closed a preview, without the key reaching anything else that listens for it.
+    var onEscape: (() -> Void)?
 
     private struct Target: Equatable {
         let source: MediaSource
@@ -56,7 +58,9 @@ final class PreviewController {
         scrollTap.handler = { [weak self] event in ScrollInput(event).map { self?.scroll($0) ?? false } ?? false }
         panel.onBarAction = { [weak self] action in self?.perform(action) }
         shortcutTap.handler = { [weak self] event in
-            guard let key = NSEvent(cgEvent: event), let shortcut = PreviewShortcut.matching(key, in: AppSettings.shared.previewShortcuts) else { return false }
+            guard let key = NSEvent(cgEvent: event) else { return false }
+            if Self.isPlainEscape(keyCode: key.keyCode, modifiers: key.modifierFlags) { return self?.escapePressed() ?? false }
+            guard let shortcut = PreviewShortcut.matching(key, in: AppSettings.shared.previewShortcuts) else { return false }
             return self?.perform(shortcut, isRepeat: event.getIntegerValueField(.keyboardEventAutorepeat) != 0) ?? false
         }
         playback.onVolumeChange = { [weak self] level, muted in self?.panel.updateVolume(level: level, muted: muted) }
@@ -96,10 +100,11 @@ final class PreviewController {
             noPreview(because: "previews are off here")
             return
         }
-        guard let source = MediaResolver.source(for: info, cards: settings.filter.cards), settings.filter.allows(source) else {
+        guard let found = MediaResolver.source(for: info, cards: settings.filter.cards), settings.filter.allows(found) else {
             noPreview(because: "nothing to preview")
             return
         }
+        let source = settings.otherApps.limited(found, in: info.appKind)
         let keyHeld = NSEvent.modifierFlags.contains(settings.activationKey.flag)
         guard settings.otherApps.allows(source, in: info.appKind, keyHeld: keyHeld) else {
             noPreview(because: "not previewed outside browsers")
@@ -169,12 +174,21 @@ final class PreviewController {
     /// Runs `load`, with a spinner in place of the preview if nothing has appeared after `delay`.
     private func withLoadingIndicator(after delay: Duration?, for target: Target, _ load: () async -> Bool) async -> Bool {
         guard let delay else { return await load() }
-        let indicator = Task { [weak self] in
-            try? await Task.sleep(for: delay)
-            guard !Task.isCancelled, let self, self.target == target, showing == nil else { return }
+        return await Self.withIndicator(after: delay, show: { [weak self] in
+            guard let self, self.target == target, showing == nil else { return }
             panel.showLoading(anchor: target.anchor, item: target.item)
+        }, load)
+    }
+
+    /// Runs `load`, calling `show` once if it's still going after `delay`.
+    static func withIndicator(after delay: Duration, show: @escaping @MainActor () -> Void, _ load: () async -> Bool) async -> Bool {
+        let indicator = Task {
+            try? await Task.sleep(for: delay)
+            if !Task.isCancelled { show() }
         }
-        // Cancelled with the hover, not only when `load` returns: some loads finish their slow part regardless.
+        // Cancelled when `load` returns, or one with nothing to show would leave a spinner up after it, and
+        // with the hover too: some loads finish their slow part regardless.
+        defer { indicator.cancel() }
         return await withTaskCancellationHandler { await load() } onCancel: { indicator.cancel() }
     }
 
@@ -216,6 +230,20 @@ final class PreviewController {
         dismiss()
     }
 
+    /// Esc with a preview up closes it and nothing else: swallowed, it doesn't also leave full screen or close
+    /// a dialog in the app underneath. A menu bar item's menu that may be open needs it more.
+    private func escapePressed() -> Bool {
+        guard showing != nil, !menuBarClicks.mayHaveMenuOpen else { return false }
+        dismiss()
+        onEscape?()
+        return true
+    }
+
+    /// Esc by itself, not part of a combination such as ⌥⌘Esc, which is the system's.
+    nonisolated static func isPlainEscape(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) -> Bool {
+        keyCode == 53 && modifiers.isDisjoint(with: [.command, .option, .control, .shift])
+    }
+
     /// Whether a key press could matter: Esc closes a preview, other keys close a file card, and Esc,
     /// Return, and Enter close a menu bar item's menu.
     var wantsKeys: Bool { target != nil || menuBarClicks.mayHaveMenuOpen }
@@ -230,6 +258,8 @@ final class PreviewController {
     func dismiss() {
         if target != nil { log.debug("preview dismissed by click") }
         task?.cancel()
+        prefetching?.task.cancel()
+        prefetching = nil
         hidePanel()
     }
 
@@ -286,7 +316,6 @@ final class PreviewController {
         guard let showing, let target, Self.actions(for: showing).contains(action) else { return false }
         if isRepeat { return true }
         let page = target.page
-        let settings = AppSettings.shared
         switch (action, showing) {
         case (.copy, .image):
             guard let image = shownImage else { return false }
@@ -305,13 +334,14 @@ final class PreviewController {
                 let type = PreviewActions.imageType(of: data)
                 if action == .saveAs {
                     chooseFile(for: image.url, type: type) { file in
-                        if PreviewActions.save(data, from: image.url, page: page, type: type, to: .file(file)) == nil {
-                            HUD.toast.flash("Couldn't save \(file.lastPathComponent)")
+                        Task {
+                            let saved = await Task.detached { PreviewActions.save(data, from: image.url, page: page, type: type, to: .file(file)) }.value
+                            if saved == nil { HUD.toast.flash("Couldn't save \(file.lastPathComponent)") }
                         }
                     }
                 } else {
-                    let folder = settings.saveFolderInUse
-                    let saved = PreviewActions.save(data, from: image.url, page: page, type: type, to: .folder(folder))
+                    let folder = await Self.saveFolder()
+                    let saved = await Task.detached { PreviewActions.save(data, from: image.url, page: page, type: type, to: .folder(folder)) }.value
                     say(saved == nil ? "Couldn't save" : "Saved to \(Self.name(of: folder))", on: target)
                 }
             }
@@ -332,10 +362,10 @@ final class PreviewController {
                     }
                 }
             } else {
-                let folder = settings.saveFolderInUse
                 panel.flash("Saving…")
                 // The download goes on if the preview closes; Downloads in the Dock bounces when it's done there.
                 Task {
+                    let folder = await Self.saveFolder()
                     let saved = await PreviewActions.save(video: url, page: page, to: .folder(folder))
                     say(saved == nil ? "Couldn't save" : "Saved to \(Self.name(of: folder))", on: target)
                 }
@@ -355,10 +385,17 @@ final class PreviewController {
         return true
     }
 
+    /// Where Save puts files. Looked for, like saving itself, off the main thread: a folder on a server or a
+    /// sleeping disk can take a while, and the whole app would wait.
+    private static func saveFolder() async -> URL {
+        let chosen = AppSettings.shared.saveFolder
+        return await Task.detached { PreviewActions.folder(chosen) }.value
+    }
+
     /// A card that refits the panel whenever its content changes size. SwiftUI is in the middle of layout
     /// when it says so, so the refit waits until that's done.
     private func refittingCard<Content: View>(_ content: Content) -> CardHostingView<Content> {
-        let view = CardHostingView(rootView: content)
+        let view = CardHostingView(content)
         view.onSizeChange = { [weak self, weak view] in
             Task { @MainActor in if let self, let view { self.panel.refit(view) } }
         }
@@ -374,17 +411,20 @@ final class PreviewController {
     /// panel brings HoverEnhance forward, which ends the preview, and the app that was in front comes
     /// back once it's done.
     private func chooseFile(for url: URL, type: UTType?, then save: @escaping @MainActor (URL) -> Void) {
-        let previous = NSWorkspace.shared.frontmostApplication
-        let savePanel = NSSavePanel()
-        savePanel.nameFieldStringValue = PreviewActions.fileName(for: url, type: type)
-        savePanel.directoryURL = AppSettings.shared.saveFolderInUse
-        savePanel.canCreateDirectories = true
-        if let type { savePanel.allowedContentTypes = [type] }
-        NSApp.activate()
-        savePanel.begin { response in
-            MainActor.assumeIsolated {
-                if response == .OK, let file = savePanel.url { save(file) }
-                previous?.activate()
+        Task {
+            let folder = await Self.saveFolder()
+            let previous = NSWorkspace.shared.frontmostApplication
+            let savePanel = NSSavePanel()
+            savePanel.nameFieldStringValue = PreviewActions.fileName(for: url, type: type)
+            savePanel.directoryURL = folder
+            savePanel.canCreateDirectories = true
+            if let type { savePanel.allowedContentTypes = [type] }
+            NSApp.activate()
+            savePanel.begin { response in
+                MainActor.assumeIsolated {
+                    if response == .OK, let file = savePanel.url { save(file) }
+                    previous?.activate()
+                }
             }
         }
     }
@@ -447,7 +487,13 @@ final class PreviewController {
         // Move the index now so quick scrolls add up, even before the item arrives.
         index = next
         task?.cancel()
-        task = Task { await display(next) }
+        let position = "\(next + 1)/\(media.items.count)", stepped = target
+        // The item before stays up meanwhile, so one that's slow or doesn't come would look like a scroll that did nothing.
+        func say(_ text: String) { if target == stepped, index == next { panel.flash(text) } }
+        task = Task {
+            let shown = await Self.withIndicator(after: .milliseconds(300), show: { say(position) }) { await display(next) }
+            if !shown, !Task.isCancelled { say("Couldn't load \(position)") }
+        }
     }
 
     /// Shows the item at `position`, once it has loaded. Returns whether it did. `allowingLarge` loads an
@@ -479,7 +525,7 @@ final class PreviewController {
                 shownImage = image
                 log.infoPrivateInRelease("preview \(position + 1)/\(media.items.count): \(image.url.absoluteString)")
             case .tooLarge(let url, let bytes):
-                let card = NSHostingView(rootView: TooLargeCardView(url: url, bytes: bytes, limit: settings.largestImageBytes) { [weak self] in
+                let card = CardHostingView(TooLargeCardView(url: url, bytes: bytes, limit: settings.largestImageBytes) { [weak self] in
                     await self?.loadAnyway(position) ?? false
                 })
                 playback.stop()
@@ -543,19 +589,19 @@ final class PreviewController {
             log.info("preview: network")
 
         case .channel(let channel, let video):
-            let card = NSHostingView(rootView: CreatorCardView(channel: channel, video: video))
+            let card = CardHostingView(CreatorCardView(channel: channel, video: video))
             playback.stop()
             panel.show(card, counter: counter, anchor: requested.anchor)
             log.infoPrivateInRelease("preview: creator card for \(channel.title)")
 
         case .article(let article):
-            let card = NSHostingView(rootView: WikipediaCardView(article: article))
+            let card = CardHostingView(WikipediaCardView(article: article))
             playback.stop()
             panel.show(card, counter: counter, anchor: requested.anchor)
             log.infoPrivateInRelease("preview: article card for \(article.url.absoluteString)")
 
         case .github(let github):
-            let card = NSHostingView(rootView: GitHubCardView(card: github))
+            let card = CardHostingView(GitHubCardView(card: github))
             playback.stop()
             panel.show(card, counter: counter, anchor: requested.anchor)
             log.infoPrivateInRelease("preview: GitHub card for \(github.url.absoluteString)")
@@ -597,7 +643,8 @@ final class PreviewController {
         showing = shownAs ?? media.items[position]
         if case .image = media.items[position] {} else { shownImage = nil }
         scrollTap.isEnabled = true
-        shortcutTap.isEnabled = !(showing.map(Self.actions) ?? []).isEmpty
+        // For Esc, whatever is showing, and for copying and saving what can be.
+        shortcutTap.isEnabled = true
         // Images and videos from the web get buttons too; a card's link is copied with the key alone.
         // An image over the size limit shows Load Anyway instead, with nothing to copy yet.
         let isImageCard = if case .image = showing, shownImage == nil { true } else { false }

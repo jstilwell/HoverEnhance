@@ -43,16 +43,101 @@ struct MediaMetadata: Sendable, Equatable {
     /// one can claim 256 MB, mostly as private data no card shows.
     static let largestID3Tag = 16 << 20
 
+    /// The most ID3 frames read: AVFoundation's time grows with about the cube of how many there are, and it
+    /// can't be stopped. A thousand take a third of a second, ten thousand many minutes, and a song has dozens.
+    static let mostID3Frames = 500
+
+    /// Whether a file's tags are quick to read, and small enough to: those in every place macOS may find them.
+    /// shortcut: only ID3 tags are checked; an MP4's are read whatever their size.
+    static func readsTags(of url: URL) -> Bool {
+        guard let file = try? FileHandle(forReadingFrom: url) else { return true }
+        defer { try? file.close() }
+        func read(_ count: Int, at offset: UInt64) -> Data {
+            guard (try? file.seek(toOffset: offset)) != nil else { return Data() }
+            return (try? file.read(upToCount: count)) ?? Data()
+        }
+        // Shared by all of a file's tags, so many can't add up to a long read.
+        var left = largestID3Tag
+        func isQuick(at start: UInt64) -> Bool {
+            guard let size = id3Size(read(10, at: start)) else { return true }
+            left -= size
+            return left >= 0 && id3Frames(read(10 + size, at: start)) <= mostID3Frames
+        }
+        // macOS looks through the first 64 KB of an MP3 or AAC file.
+        let opening = read(1 << 17, at: 0)
+        let form = String(decoding: opening.prefix(4), as: UTF8.self)
+        switch form {
+        case "RF64", "BW64":
+            // shortcut: WAVs over 4 GB show no tags, until their other way of writing sizes is read here.
+            return false
+        case "FORM", "RIFF":
+            // An AIFF or WAV has its tag in a chunk of its own: the first that macOS takes for one.
+            var start: UInt64 = 12
+            for _ in 0 ..< 1000 {
+                let header = [UInt8](read(8, at: start))
+                guard header.count == 8 else { return true }
+                start += 8
+                if String(decoding: header[..<4], as: UTF8.self).uppercased() == "ID3 ", !isQuick(at: start) { return false }
+                let size = (form == "FORM" ? Array(header[4...]) : header[4...].reversed()).reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
+                start += size + size % 2
+            }
+            // More than any real file has: a tag hidden behind them isn't worth looking for, or reading.
+            return false
+        case "fLaC", "OggS", "caff":
+            return true
+        default:
+            // A movie has tags of its own, and those letters in it are only chance. Older ones don't start with
+            // their type, but macOS looks for an MP3's tag only in a file not named as a movie.
+            guard opening.dropFirst(4).prefix(4) != Data("ftyp".utf8), !["mov", "qt", "mp4", "m4v"].contains(url.pathExtension.lowercased())
+            else { return true }
+            var from = 0
+            while let found = opening.range(of: Data("ID3".utf8), in: from ..< opening.count) {
+                // Version 1 went by "TAG"; anything later is read as a tag, and only the first is.
+                if found.upperBound < opening.count, opening[found.upperBound] >= 2 { return isQuick(at: UInt64(found.lowerBound)) }
+                from = found.upperBound
+            }
+            return true
+        }
+    }
+
+    /// How many frames an ID3 tag holds. Taggers disagree about how sizes are written and where frames start,
+    /// so it's the most that any reading of it gives, up to just past `mostID3Frames`.
+    static func id3Frames(_ tag: Data) -> Int {
+        let raw = [UInt8](tag)
+        guard raw.count > 20 else { return 0 }
+        let isOld = raw[3] <= 2
+        let (idLength, sizeLength, headerLength) = isOld ? (3, 3, 6) : (4, 4, 10)
+        func frames(_ bytes: [UInt8], from start: Int, sizeBits: Int) -> Int {
+            var offset = start, count = 0
+            while offset + headerLength <= bytes.count, bytes[offset] != 0, count <= mostID3Frames {
+                let size = bytes[(offset + idLength) ..< (offset + idLength + sizeLength)].reduce(0) { $0 << sizeBits | Int($1) }
+                offset += headerLength + size
+                count += 1
+            }
+            return count
+        }
+        // "Unsynchronized" tags have a zero put after each 0xFF.
+        var plain = raw
+        if raw[5] & 0x80 != 0 {
+            plain = []
+            plain.reserveCapacity(raw.count)
+            for (index, byte) in raw.enumerated() where index <= 10 || byte != 0 || raw[index - 1] != 0xFF { plain.append(byte) }
+        }
+        return [raw, plain].flatMap { bytes -> [Int] in
+            var starts = [10]
+            if raw[5] & 0x40 != 0, !isOld, bytes.count >= 14 {
+                // An extended header comes first, whose size counts itself in version 4 and not in 3.
+                let sizes = [7, 8].map { bits in bytes[10 ..< 14].reduce(0) { $0 << bits | Int($1) } }
+                starts += sizes.flatMap { [10 + $0, 14 + $0] }
+            }
+            return starts.flatMap { start in [7, 8].map { frames(bytes, from: start, sizeBits: $0) } }
+        }.max() ?? 0
+    }
+
     /// Nil for files AVFoundation can't open, or that have nothing to say.
     static func read(_ url: URL) async -> MediaMetadata? {
         let asset = AVURLAsset(url: url)
-        // shortcut: only ID3 tags are sized first; an MP4's tags are read whatever their size.
-        let header = (try? FileHandle(forReadingFrom: url)).flatMap { handle in
-            defer { try? handle.close() }
-            return try? handle.read(upToCount: 10)
-        }
-        let readsTags = header.flatMap(id3Size).map { $0 <= largestID3Tag } ?? true
-        let loaded = readsTags
+        let loaded = readsTags(of: url)
             ? try? await asset.load(.metadata, .tracks, .duration)
             : (try? await asset.load(.tracks, .duration)).map { ([AVMetadataItem](), $0, $1) }
         guard let (items, tracks, duration) = loaded else { return nil }
@@ -151,7 +236,8 @@ struct MediaMetadata: Sendable, Equatable {
 
     /// "48 kHz stereo", "22.05 kHz mono", "48 kHz, 6 channels".
     static func audioDescription(sampleRate: Double, channels: Int) -> String? {
-        guard sampleRate > 0 else { return nil }
+        // A file can claim any rate, even an infinite one, which Int can't hold; real ones end well under this.
+        guard sampleRate > 0, sampleRate < 100_000_000 else { return nil }
         let kilohertz = sampleRate / 1000
         let rate = (kilohertz.rounded() == kilohertz ? String(Int(kilohertz)) : String(format: "%g", kilohertz)) + " kHz"
         return switch channels {

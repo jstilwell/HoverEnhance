@@ -90,12 +90,15 @@ enum GoogleOAuth {
         ])
     }
 
+    /// For requests that carry a token, here and in `YouTubeAPI`: nothing about them is saved to disk.
+    static let session = URLSession(configuration: MediaFetcher.configuration())
+
     static func revoke(_ token: String) async {
         var request = URLRequest(url: revokeURL)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.httpBody = formBody(["token": token])
-        _ = try? await URLSession.shared.data(for: request)
+        _ = try? await session.data(for: request)
     }
 
     private static func tokenRequest(_ fields: [String: String]) async throws -> Tokens {
@@ -103,7 +106,7 @@ enum GoogleOAuth {
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.httpBody = formBody(fields)
-        let (data, _) = try await URLSession.shared.data(for: request)
+        let (data, _) = try await session.data(for: request)
         return try tokens(from: data)
     }
 

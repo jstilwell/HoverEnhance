@@ -68,5 +68,13 @@ struct HiddenCharacterTests {
         #expect("invoice\u{202E}fdp.app".showingHiddenCharacters == "invoice<U+202E>fdp.app")
         #expect("two\nlines\u{1B}[0m".showingHiddenCharacters == "two<U+000A>lines<U+001B>[0m")
         #expect("café 写真 שלום.txt".showingHiddenCharacters == "café 写真 שלום.txt")
+        // Line breaks that push the rest of a name out of sight, and characters that take no room.
+        #expect("a.pdf\u{2028}\u{2029}.app".showingHiddenCharacters == "a.pdf<U+2028><U+2029>.app")
+        #expect("a\u{200B}b\u{200F}c\u{061C}d\u{2060}e\u{AD}f\u{E0041}".showingHiddenCharacters
+            == "a<U+200B>b<U+200F>c<U+061C>d<U+2060>e<U+00AD>f<U+E0041>")
+        // Joiners and variation selectors, which Persian, Hindi, and emoji need, and a flag spelled with tags.
+        for name in ["می\u{200C}خواهم", "क्\u{200D}ष", "👩\u{200D}🚀 ❤\u{FE0F}", "🏴\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}.txt"] {
+            #expect(name.showingHiddenCharacters == name)
+        }
     }
 }

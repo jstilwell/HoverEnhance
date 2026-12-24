@@ -156,12 +156,18 @@ struct URLSessionWeatherHTTP: WeatherHTTP {
             throw .unavailable(nil)
         }
         guard let status = (response as? HTTPURLResponse)?.statusCode else { throw .unavailable(nil) }
+        if let problem = Self.problem(status: status, saying: data) { throw problem }
+        return data
+    }
+
+    /// What an answer's status means, or nil for a good one. A used-up quota comes back as 403 from
+    /// WeatherAPI.com (its code 2007), which isn't a bad key, and as 409 or 503 from AccuWeather.
+    static func problem(status: Int, saying data: Data) -> WeatherError? {
         switch status {
-        case 200..<300: return data
-        // A used-up quota comes back as 403 from some (WeatherAPI.com's code 2007), which isn't a bad key.
-        case 401, 403: throw Self.saysQuota(data) ? .rateLimited : .badKey
-        case 429: throw .rateLimited
-        default: throw .unavailable(status)
+        case 200..<300: nil
+        case 429: .rateLimited
+        case 401, 403, 409, 503: saysQuota(data) ? .rateLimited : status < 409 ? .badKey : .unavailable(status)
+        default: .unavailable(status)
         }
     }
 }

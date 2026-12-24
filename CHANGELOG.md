@@ -2,6 +2,57 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.11.4 - 12-24-2026
+
+### Changed
+
+- Esc with a preview up closes only the preview: the app underneath no longer gets the key too, which could leave full screen or close a dialog.
+- A huge image no longer holds up the previews after it, and one you've already moved away from isn't decoded.
+- The pages HoverEnhance loads out of sight, for Reddit galleries and some Letterboxd cards, no longer run other companies' ad and tracking scripts, and can't use WebRTC or AirPlay.
+- Site lookups and requests to your YouTube account are no longer saved to disk, and what earlier versions saved is removed.
+- SVG drawings no longer enlarge: a tiny one could freeze the app for minutes.
+- With "Only links to known sites" on for other apps, a known site's link no longer falls back to an image from anywhere else.
+- The air quality index from OpenWeatherMap, WeatherAPI.com, and Pirate Weather now counts ozone, not only particles.
+- A card too tall for the space beside the cursor is drawn smaller, instead of losing its bottom, buttons and all.
+- Scrolling an album shows which photo is coming if it takes a moment, and says so if it couldn't be loaded.
+- Saving to a slow or sleeping disk no longer freezes the app.
+- The network popup looks up the public address each time you're on a VPN, instead of showing the last server's for up to five minutes.
+- Updated Sparkle, which installs updates, to 2.11.1.
+
+### Fixed
+
+- The loading spinner no longer gets stuck when there turns out to be nothing to preview.
+- A click just before a preview would have appeared no longer brings it up afterwards.
+- Closing an album's preview with a click or Esc stops the next photo's download.
+- An audio file that claims an impossible sample rate no longer risks crashing the app when its Finder card shows.
+- Finder cards show characters that hide or reverse text as codes in every detail, such as who signed an app, and catch more of them, such as line breaks and ones that take no room.
+- Resting on a specially made folder in Finder no longer reaches out to a server its Git files name or link to.
+- Finder cards show an audio file's real bit rate, instead of one a thousand times too high.
+- An audio file with thousands of tags, or a specially made app, no longer freezes Finder cards.
+- An app changed only in the part another kind of Mac runs no longer passes as its developer's.
+- An app with a file HoverEnhance can't read says "files not checked", instead of "files changed since signing".
+- VoiceOver says where a Finder card's links go, and which app each Quit button is for.
+- Cookies from a site whose name only ends like Reddit's or Letterboxd's are no longer shared with lookups.
+- A download cancelled at the moment it starts no longer leaves its preview waiting.
+- Images and videos with old `http://` addresses preview again, over HTTPS, and so do those on a server at home with a name like `nas.lan`.
+- A link to an image file on GitHub shows the image.
+- A web page can no longer freeze the app with a very long Wikimedia address.
+- Vimeo links to a showcase, album, event, or group no longer play an unrelated video.
+- A deleted GitHub issue or RedGIFs video shows nothing instead of "Couldn't load a preview".
+- A card that came back without its posters or other parts gets them on a later hover, instead of half an hour later.
+- Pictures in Wikipedia articles appear sooner.
+- The weather popup's air quality rating is no longer cut off.
+- With OpenWeatherMap, the pressure trend no longer always says "Steady", the chance of rain says which hours it's for, and today no longer says "None" for rain nobody forecast.
+- The weather popup no longer says there's no rain in the next hour when its forecast has only minutes left.
+- Turning on US weather alerts shows them right away, and so does a place whose name couldn't be looked up at first.
+- WeatherAPI.com forecasts no longer lose the day clocks change at midnight, or show negative daylight where the sun sets after it.
+- A used-up AccuWeather allowance says so, instead of saying the service is unavailable.
+- Trace amounts of rain say "<0.01 in" instead of "0.00 in".
+- The network popup shows the right connection for a VPN on an IPv6-only network.
+- VoiceOver reads the weather popup's rain chances and the network popup's speeds.
+- Signing out of YouTube while it's still being checked no longer brings the account's name back.
+- Clicking Subscribed twice in a row no longer cuts short the time to confirm.
+
 ## 0.11.3 - 12-14-2026
 
 ### Changed

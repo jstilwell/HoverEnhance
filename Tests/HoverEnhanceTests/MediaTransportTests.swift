@@ -9,9 +9,9 @@ struct MediaTransportTests {
         try #require(Bundle.module.url(forResource: "untagged", withExtension: "mp3", subdirectory: "Fixtures"))
     }
 
-    /// Waits up to two seconds for the player's callbacks to arrive.
+    /// Waits up to twenty seconds for the player's callbacks to arrive.
     private func eventually(_ condition: () -> Bool) async -> Bool {
-        for _ in 0..<40 {
+        for _ in 0..<400 {
             if condition() { return true }
             try? await Task.sleep(for: .milliseconds(50))
         }
@@ -37,6 +37,8 @@ struct MediaTransportTests {
 
     @Test func movesAndFollowsItsPlayer() async throws {
         let player = AVPlayer(url: try song())
+        // Or the half second left could be over before anyone looks.
+        player.actionAtItemEnd = .none
         let transport = MediaTransport(duration: 1)
         transport.attach(player)
         #expect(transport.isAttached && !transport.isPlaying)

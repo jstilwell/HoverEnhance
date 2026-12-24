@@ -47,6 +47,13 @@ struct ImageRulesTests {
         #expect(fullSize("https://upload.wikimedia.org/wikipedia/commons/a/a9/Example.jpg").isEmpty)
     }
 
+    @Test func aLongRunOfDigitsIsReadQuickly() {
+        // A page can put any address here, and this one took nine seconds on the main thread.
+        let address = "https://upload.wikimedia.org/a/thumb/a/ab/x/" + String(repeating: "1", count: 60_000)
+        let time = ContinuousClock().measure { #expect(fullSize(address).isEmpty) }
+        #expect(time < .seconds(1))
+    }
+
     @Test func youtubeThumbnailsPreferMaxRes() {
         let expected = ["https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg", "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"]
         #expect(fullSize("https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg?sqp=-oaymwEc&rs=AOn4CLC") == expected)
@@ -70,6 +77,15 @@ struct ImageRulesTests {
         #expect(fromLink("https://example.com/photos/cat.JPG") == ["https://example.com/photos/cat.JPG"])
         #expect(fromLink("https://i.redd.it/q8z5t2v7n4ma1.jpeg") == ["https://i.redd.it/q8z5t2v7n4ma1.jpeg"])
         #expect(fromLink("https://example.com/articles/cats").isEmpty)
+    }
+
+    @Test func pagesNamedLikeImagesArentImages() {
+        // A wiki's page about a picture, whose name ends like the picture's.
+        #expect(fromLink("https://en.wikipedia.org/wiki/File:Fronalpstock_big.jpg").isEmpty)
+        #expect(fromLink("https://de.wikipedia.org/wiki/Datei:Fronalpstock_big.jpg").isEmpty)
+        // GitHub's page around a file; the file is beside it.
+        #expect(fromLink("https://github.com/o/r/blob/main/art/logo.png") == ["https://github.com/o/r/raw/main/art/logo.png"])
+        #expect(fromLink("https://github.com/o/r/raw/main/logo.png") == ["https://github.com/o/r/raw/main/logo.png"])
     }
 }
 
@@ -95,6 +111,19 @@ struct ImageCandidateTests {
     @Test func plainImageIsItsOwnCandidate() {
         let candidates = MediaResolver.imageCandidates(for: info(image: "https://example.com/a.png"))
         #expect(candidates.map(\.absoluteString) == ["https://example.com/a.png"])
+    }
+
+    @Test func plainHTTPAsksForHTTPS() {
+        // macOS refuses plain HTTP outside the local network, so only the secure address can load.
+        func source(link: String? = nil, image: String? = nil, page: String) -> MediaSource? {
+            var info = info(link: link, image: image)
+            info.pageURL = URL(string: page)
+            return MediaResolver.source(for: info)
+        }
+        #expect(source(image: "http://example.com/a.png", page: "http://example.com/") == .images([URL(string: "https://example.com/a.png")!]))
+        #expect(source(link: "http://example.com/a.mp4", page: "http://example.com/") == .video(URL(string: "https://example.com/a.mp4")!))
+        // A server at home has no certificate.
+        #expect(source(image: "http://nas.lan/a.png", page: "http://nas.lan/") == .images([URL(string: "http://nas.lan/a.png")!]))
     }
 
     @Test func nothingToPreview() {

@@ -71,7 +71,7 @@ echo -e "${GREEN}Notarization credentials OK${NC}"
 
 SIGN_UPDATE="$PROJECT_DIR/.build/artifacts/sparkle/Sparkle/bin/sign_update"
 if [ ! -x "$SIGN_UPDATE" ]; then
-    xcrun swift package resolve > /dev/null
+    xcrun swift package resolve --force-resolved-versions > /dev/null
 fi
 if [ ! -x "$SIGN_UPDATE" ]; then
     echo -e "${RED}Error: Sparkle's sign_update not found at $SIGN_UPDATE${NC}"

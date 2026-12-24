@@ -4,13 +4,14 @@ import Foundation
 actor MediaFetcher {
     private let session: URLSession
     /// Lookups, kept for a while: some sites' video links stop working after a few hours.
-    private var looked: [MediaSource: (media: Media, time: Date)] = [:]
+    private var looked: [MediaSource: (media: Media, until: Date)] = [:]
     private let lookupLifetime: TimeInterval = 30 * 60
     /// Lookups that came back empty, kept briefly, so hovering the same link again doesn't ask again at
     /// once, or load Reddit's page in a web view again.
     private var missed: [MediaSource: (failed: Bool, time: Date)] = [:]
     private let missLifetime: TimeInterval = 60
-    /// A lookup that failed is asked again much sooner: the network may be back.
+    /// A lookup that failed, or came back without a part such as a card's posters, is asked again much
+    /// sooner: the network may be back.
     private let failLifetime: TimeInterval
 
     enum Lookup: Sendable, Equatable {
@@ -21,8 +22,8 @@ actor MediaFetcher {
         case failed
     }
 
-    /// Whether any of one lookup's requests went unanswered.
-    private final class Requests {
+    /// Whether any of one lookup's requests went unanswered. Only the fetcher touches it, on its actor.
+    private final class Requests: @unchecked Sendable {
         var failed = false
     }
     private var blueskyDIDs: [String: String] = [:]
@@ -46,11 +47,13 @@ actor MediaFetcher {
         // A spinner is up while a lookup runs; the defaults would leave it there a minute or more.
         configuration.timeoutIntervalForRequest = 10
         configuration.timeoutIntervalForResource = 20
+        // Answers are kept in memory, above; on disk they'd be a record of what was hovered.
+        configuration.urlCache = nil
         return configuration
     }
 
     func lookUp(_ source: MediaSource) async -> Lookup {
-        if let cached = looked[source], Date().timeIntervalSince(cached.time) < lookupLifetime { return .found(cached.media) }
+        if let cached = looked[source], Date() < cached.until { return .found(cached.media) }
         if let miss = missed[source], Date().timeIntervalSince(miss.time) < (miss.failed ? failLifetime : missLifetime) { return miss.failed ? .failed : .nothing }
         let requests = Requests()
         let lookedUp: Media?
@@ -95,8 +98,8 @@ actor MediaFetcher {
         // A lookup cut short, as when the cursor moves on, is no answer to keep.
         guard !Task.isCancelled else { return .nothing }
         if let media = lookedUp?.webOnly() {
-            looked = looked.filter { Date().timeIntervalSince($0.value.time) < lookupLifetime }
-            looked[source] = (media, Date())
+            looked = looked.filter { Date() < $0.value.until }
+            looked[source] = (media, Date(timeIntervalSinceNow: requests.failed ? failLifetime : lookupLifetime))
             missed[source] = nil
             return .found(media)
         }
@@ -123,7 +126,7 @@ actor MediaFetcher {
         guard let gif = await redgifsData(at: SiteAPIs.redgifsGifURL(id: id), requests).flatMap(SiteAPIs.redgifsGif) else { return nil }
         // An image in a gallery shows the whole gallery, or itself when that can't be read.
         guard let url = gif.gallery.flatMap(SiteAPIs.redgifsGalleryURL) else { return gif.media }
-        let gallery = await redgifsData(at: url, Requests()).flatMap(SiteAPIs.redgifsGallery)
+        let gallery = await redgifsData(at: url, requests).flatMap(SiteAPIs.redgifsGallery)
         return gallery ?? gif.media
     }
 
@@ -139,10 +142,13 @@ actor MediaFetcher {
             var request = URLRequest(url: url)
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             guard let (data, response) = try? await session.data(for: request, delegate: LocalRedirectGuard.shared) else { break }
-            switch (response as? HTTPURLResponse)?.statusCode {
+            let http = response as? HTTPURLResponse
+            switch http?.statusCode {
             case 200: return data
             case 401: redgifsToken = nil
-            default: requests.failed = true; return nil
+            default:
+                if http?.saysNothingThere != true { requests.failed = true }
+                return nil
             }
         }
         requests.failed = true
@@ -199,16 +205,16 @@ actor MediaFetcher {
         case .film:
             return card
         case .review(var review):
-            review.poster = await letterboxdPoster(review.filmSlug)
+            review.poster = await letterboxdPoster(review.filmSlug, requests)
             return .review(review)
         case .person(var person):
-            person.films = await withPosters(person.films)
+            person.films = await withPosters(person.films, requests)
             return .person(person)
         case .list(var list):
-            list.films = await withPosters(list.films)
+            list.films = await withPosters(list.films, requests)
             return .list(list)
         case .member(var member):
-            member.favorites = await withPosters(member.favorites)
+            member.favorites = await withPosters(member.favorites, requests)
             return .member(member)
         }
     }
@@ -234,7 +240,7 @@ actor MediaFetcher {
         }
         if http.statusCode == 200 { return (String(decoding: data, as: UTF8.self), final) }
         // Nothing there, as for a series on IMDb that Letterboxd doesn't list: nothing to show, not a failure.
-        if http.statusCode == 404 { return nil }
+        if http.saysNothingThere { return nil }
         // Only Letterboxd's own pages go to the web view, which follows redirects without the guard.
         guard http.statusCode == 403, Letterboxd.isLetterboxd(final),
               let page = await WebPageLoader.shared.page(at: final, once: arrived) else {
@@ -244,10 +250,10 @@ actor MediaFetcher {
         return (page.html, page.url ?? final)
     }
 
-    private func withPosters(_ films: [LetterboxdPoster]) async -> [LetterboxdPoster] {
+    private func withPosters(_ films: [LetterboxdPoster], _ requests: Requests) async -> [LetterboxdPoster] {
         let images = await withTaskGroup(of: (Int, URL?).self) { group in
             for (index, film) in films.enumerated() {
-                group.addTask { (index, await self.letterboxdPoster(film.slug)) }
+                group.addTask { (index, await self.letterboxdPoster(film.slug, requests)) }
             }
             var images: [Int: URL] = [:]
             for await (index, image) in group { images[index] = image }
@@ -262,9 +268,9 @@ actor MediaFetcher {
 
     /// A film's poster, or nil when it has none to show, or can't be had soon: the card goes without
     /// rather than wait on it.
-    private func letterboxdPoster(_ slug: String) async -> URL? {
+    private func letterboxdPoster(_ slug: String, _ requests: Requests) async -> URL? {
         if let known = letterboxdPosters[slug] { return known }
-        guard let url = Letterboxd.posterURL(film: slug), let poster = await data(at: url, timeout: 3, Requests()).flatMap(Letterboxd.poster) else { return nil }
+        guard let url = Letterboxd.posterURL(film: slug), let poster = await data(at: url, timeout: 3, requests).flatMap(Letterboxd.poster) else { return nil }
         letterboxdPosters[slug] = poster
         return poster
     }
@@ -286,7 +292,7 @@ actor MediaFetcher {
         }
         gitHubLimitedUntil = GitHub.limitedUntil(response)
         if response.statusCode == 200 { return GitHub.card(data, for: ref) }
-        requests.failed = response.statusCode != 404
+        requests.failed = !response.saysNothingThere
         return nil
     }
 
@@ -298,9 +304,10 @@ actor MediaFetcher {
             requests.failed = true
             return nil
         }
-        let status = (response as? HTTPURLResponse)?.statusCode
+        let http = response as? HTTPURLResponse
+        if http?.statusCode == 200 { return data }
         // A page that isn't there, as for a deleted post, is nothing to show; anything else may work later.
-        if status != 200, status != 404 { requests.failed = true }
-        return status == 200 ? data : nil
+        if http?.saysNothingThere != true { requests.failed = true }
+        return nil
     }
 }

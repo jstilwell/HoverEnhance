@@ -45,6 +45,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installMainMenu()
+        // Versions before 0.11.4 left answers to lookups here, and requests to YouTube with their tokens.
+        URLCache.shared.removeAllCachedResponses()
         // Updates don't depend on Accessibility, so a release that needs fixing can still be replaced.
         Updates.shared.start()
         access.onChange = { [weak self] granted in self?.accessChanged(granted) }
@@ -68,6 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         monitor.onClick = { [weak self] point in self?.preview.clicked(at: point) }
         monitor.onModifiersChanged = { [weak self] flags in self?.modifiersChanged(flags) }
         monitor.onKeyDown = { [weak self] keyCode in self?.preview.keyPressed(keyCode) }
+        preview.onEscape = { [weak self] in self?.monitor.stopLookingAgain() }
         monitor.wantsKeys = { [weak self] in self?.preview.wantsKeys ?? false }
         monitor.policy = { AppSettings.shared.inspectionPolicy }
         // The inspector shows every look; a preview only needs the ones that could change it.

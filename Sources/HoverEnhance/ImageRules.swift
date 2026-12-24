@@ -18,7 +18,9 @@ enum ImageRules {
     /// Images a link leads to: the target itself if it's an image file, or what a known page shows.
     static func candidates(forLink link: URL) -> [URL] {
         if isDirectImage(link) {
-            return fullSize(of: link) + [link]
+            // A wiki's page about a picture is named like it: "/wiki/File:Cat.jpg", or "Datei:" in German.
+            if link.path().contains("/wiki/"), link.lastPathComponent.contains(":") { return [] }
+            return fullSize(of: link) + [gitHubFile(link) ?? link]
         }
         switch link.host()?.lowercased() {
         case "imgur.com", "www.imgur.com", "m.imgur.com": return imgurPage(link)
@@ -75,6 +77,15 @@ enum ImageRules {
         return urls("https://i.imgur.com/\(id).jpg")
     }
 
+    /// github.com/<owner>/<repo>/blob/<ref>/<path> is a page around a file, which is at /raw/ instead.
+    private static func gitHubFile(_ url: URL) -> URL? {
+        guard ["github.com", "www.github.com"].contains(url.host()?.lowercased()), url.pathComponents.count > 5, url.pathComponents[3] == "blob",
+              var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let blob = components.percentEncodedPath.range(of: "/blob/") else { return nil }
+        components.percentEncodedPath.replaceSubrange(blob, with: "/raw/")
+        return components.url
+    }
+
     /// upload.wikimedia.org/<project>/<wiki>/thumb/<a>/<ab>/<file>/<width>px-<file>[.png] is a
     /// rendering of <file> at that width. Ask for 1280px rather than the original: originals can be
     /// tens of megabytes (or SVG/PDF/video), and Wikimedia only serves standard widths.
@@ -82,7 +93,8 @@ enum ImageRules {
         guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return [] }
         var parts = components.percentEncodedPath.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
         guard let thumb = parts.firstIndex(of: "thumb"), parts.count == thumb + 5,
-              let width = parts[thumb + 4].firstMatch(of: /\d+px-/), width.output != "1280px-" else { return [] }
+              // No more digits than a width has: looking for a longer run takes time that grows with its square.
+              let width = parts[thumb + 4].firstMatch(of: /\d{1,5}px-/), width.output != "1280px-" else { return [] }
         parts[thumb + 4].replaceSubrange(width.range, with: "1280px-")
         components.percentEncodedPath = parts.joined(separator: "/")
         return components.url.map { [$0] } ?? []

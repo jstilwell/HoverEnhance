@@ -35,8 +35,8 @@ actor ImageLoader {
 
     private let downloader: LimitedDownloader
     private let decoded = NSCache<NSURL, CacheEntry>()
-    /// Candidates the server said aren't there, such as a YouTube thumbnail size a video lacks: skipped for
-    /// a while rather than asked for again on every hover.
+    /// Candidates the server said aren't there, such as a YouTube thumbnail size a video lacks, or answered
+    /// with a web page: skipped for a while rather than asked for again on every hover.
     private var missing: [URL: Date] = [:]
     private static let missingLifetime: TimeInterval = 10 * 60
 
@@ -106,18 +106,25 @@ actor ImageLoader {
         switch await downloader.data(for: request(for: url, page: page), limit: byteLimit) {
         case .data(let data, let response):
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                if [404, 410].contains(http.statusCode) {
-                    missing = missing.filter { Date().timeIntervalSince($0.value) < Self.missingLifetime }
-                    missing[url] = Date()
-                }
+                if http.saysNothingThere { markMissing(url) }
                 return .failed
             }
-            return ImageDecoder.decode(data, from: url, maxPixelSize: maxPixelSize).map(Outcome.loaded) ?? .failed
+            // The cursor may have moved on while it downloaded; the disk cache has it for next time.
+            guard !Task.isCancelled else { return .failed }
+            // Off the actor: a huge image takes a while, and every other preview would wait for it.
+            let image = await Task.detached { ImageDecoder.decode(data, from: url, maxPixelSize: maxPixelSize) }.value
+            if image == nil, response.mimeType == "text/html" { markMissing(url) }
+            return image.map(Outcome.loaded) ?? .failed
         case .tooLarge(let bytes):
             return .tooLarge(url, bytes: bytes)
         case .failed:
             return .failed
         }
+    }
+
+    private func markMissing(_ url: URL) {
+        missing = missing.filter { Date().timeIntervalSince($0.value) < Self.missingLifetime }
+        missing[url] = Date()
     }
 
     /// The page's origin, as browsers send cross-site by default (strict-origin-when-cross-origin);
@@ -134,18 +141,18 @@ actor ImageLoader {
     }
 }
 
+extension HTTPURLResponse {
+    /// There's nothing at the address, and trying again won't help: a deleted post, or a size a picture lacks.
+    var saysNothingThere: Bool { [404, 410].contains(statusCode) }
+}
+
 enum ImageDecoder {
     /// Decodes `data`, downsampling stills so the long edge is at most `maxPixelSize`. Animations are kept
-    /// whole so `NSImageView` can play them. Nil for an image too large to decode safely.
+    /// whole so `NSImageView` can play them. Nil for an image too large to decode safely, and for what ImageIO
+    /// doesn't read. NSImage would take SVG, but draws it on the main thread, where a kilobyte that repeats
+    /// one shape inside another takes minutes.
     static func decode(_ data: Data, from url: URL, maxPixelSize: Int) -> LoadedImage? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil), let picture = Picture(source) else {
-            // Not something ImageIO reads (SVG, for one); NSImage may still manage, but its size is only
-            // the file's word, so it's held to the same limit.
-            guard let image = NSImage(data: data), image.size.width.isFinite, image.size.height.isFinite,
-                  image.size.width * image.size.height <= Double(Picture.largestStill) else { return nil }
-            return LoadedImage(url: url, image: image, pixelSize: image.size)
-        }
-        guard picture.isDecodable else { return nil }
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil), let picture = Picture(source), picture.isDecodable else { return nil }
         if picture.isAnimation, let image = NSImage(data: data) {
             image.size = picture.pixelSize
             return LoadedImage(url: url, image: image, pixelSize: picture.pixelSize)

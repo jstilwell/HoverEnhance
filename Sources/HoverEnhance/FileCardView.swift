@@ -91,10 +91,11 @@ private struct DetailValue: View {
             } else {
                 text
             }
-            if case .link(_, let url) = row.value {
+            if case .link(let name, let url) = row.value {
                 Button { NSWorkspace.shared.open(url) } label: { Image(systemName: "arrow.up.right.square") }
                     .buttonStyle(.link)
                     .help(url.absoluteString)
+                    .accessibilityLabel("Open \(name)")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -127,15 +128,15 @@ private struct DetailValue: View {
     private var text: some View {
         switch row.value {
         case .text(let string):
-            Text(string).lineLimit(1).truncationMode(.middle)
+            Text(string.showingHiddenCharacters).lineLimit(1).truncationMode(.middle)
         case .link(let string, _):
-            Text(string).lineLimit(1).truncationMode(.middle).foregroundStyle(.link)
+            Text(string.showingHiddenCharacters).lineLimit(1).truncationMode(.middle).foregroundStyle(.link)
         case .tags(let tags):
             HStack(spacing: 8) {
                 ForEach(tags, id: \.name) { tag in
                     HStack(spacing: 4) {
                         Circle().fill(Self.color(of: tag)).frame(width: 9, height: 9)
-                        Text(tag.name)
+                        Text(tag.name.showingHiddenCharacters)
                     }
                 }
             }
@@ -218,7 +219,7 @@ private struct UserRow: View {
                 Image(nsImage: icon).resizable().frame(width: 22, height: 22)
             }
             VStack(alignment: .leading, spacing: 0) {
-                Text(user.name).lineLimit(1)
+                Text(user.name.showingHiddenCharacters).lineLimit(1)
                 Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 8)
@@ -268,5 +269,7 @@ private struct QuitButton: View {
             }
         }
         .controlSize(.small)
+        // Which app: a card can list several.
+        .accessibilityHint(user.name)
     }
 }

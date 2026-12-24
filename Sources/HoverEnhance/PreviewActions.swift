@@ -102,6 +102,14 @@ enum PreviewActions {
         }
     }
 
+    /// The folder chosen for saves, while it's there, or Downloads.
+    static func folder(_ chosen: URL?) -> URL {
+        var isFolder: ObjCBool = false
+        guard let chosen, FileManager.default.fileExists(atPath: chosen.path(percentEncoded: false), isDirectory: &isFolder),
+              isFolder.boolValue else { return downloads }
+        return chosen
+    }
+
     /// Writes `data` and records where it came from, as browsers do, for Finder's Get Info and
     /// HoverEnhance's file cards. Returns the file, or nil if it couldn't be written.
     static func save(_ data: Data, from url: URL, page: URL?, type: UTType?, to destination: Destination) -> URL? {

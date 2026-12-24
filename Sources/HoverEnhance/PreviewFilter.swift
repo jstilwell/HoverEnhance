@@ -69,6 +69,13 @@ enum MediaSite: String, CaseIterable, Identifiable, Codable, Sendable {
 }
 
 extension MediaSource {
+    /// Whether every address this could load is on a site in Settings → Sites: an image's others are tried
+    /// when its first isn't there.
+    var isOnlyFromKnownSites: Bool {
+        if case .images(let urls) = self { return urls.allSatisfy { MediaSource.images([$0]).site != nil } }
+        return site != nil
+    }
+
     /// The site this comes from, or nil for images and videos anywhere else.
     var site: MediaSite? {
         switch self {
@@ -164,6 +171,13 @@ struct OtherAppsPolicy: Sendable, Equatable {
     /// Only while holding the activation key, so a preview is always asked for.
     var needsKey = false
 
+    /// `source` without the addresses these options rule out: an image on a known site is still previewed,
+    /// just not from anywhere else if it isn't there.
+    func limited(_ source: MediaSource, in app: AppKind) -> MediaSource {
+        guard app != .browser, knownSitesOnly, source.site != nil, case .images(let urls) = source else { return source }
+        return .images(urls.filter { MediaSource.images([$0]).site != nil })
+    }
+
     func allows(_ source: MediaSource, in app: AppKind, keyHeld: Bool) -> Bool {
         // None loads anything from what's hovered: Finder's cards read the disk, the forecast comes
         // from the provider chosen in Settings, and the network's details from the Mac and addr.fyi.
@@ -173,7 +187,7 @@ struct OtherAppsPolicy: Sendable, Equatable {
         }
         if app == .browser { return true }
         guard enabled, !(skipsEmail && app == .email) else { return false }
-        if knownSitesOnly, source.site == nil { return false }
+        if knownSitesOnly, !source.isOnlyFromKnownSites { return false }
         return !needsKey || keyHeld
     }
 }

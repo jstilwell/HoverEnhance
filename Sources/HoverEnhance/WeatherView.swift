@@ -195,7 +195,8 @@ private struct WeatherHeader: View {
         case .now(nil): "\(falling) for the next hour"
         case .starting(let time): "\(falling) starting around \(times.time(time))"
         case .dry: "No \(lower) in the next hour"
-        case .chance(let percent): percent < 10 ? "\(falling) unlikely in the next hour" : "\(Int(percent))% chance of \(lower) this hour"
+        case .chance(let percent, nil): percent < 10 ? "\(falling) unlikely in the next hour" : "\(WeatherWords.percent(percent)) chance of \(lower) this hour"
+        case .chance(let percent, let time?): percent < 10 ? "\(falling) unlikely before \(times.time(time))" : "\(WeatherWords.percent(percent)) chance of \(lower) by \(times.time(time))"
         }
     }
 }
@@ -204,7 +205,7 @@ private extension WeatherReport.NextHour {
     var isDry: Bool {
         switch self {
         case .dry: true
-        case .chance(let percent): percent < 30
+        case .chance(let percent, _): percent < 30
         case .now, .starting: false
         }
     }
@@ -322,7 +323,7 @@ private struct HourlyStrip: View {
                 HStack(spacing: 0) {
                     ForEach(Array(columns.enumerated()), id: \.offset) { _, hour in
                         let chance = hour.precipitationChance ?? 0
-                        Text(chance >= 10 ? "\(Int(chance))%" : " ")
+                        Text(chance >= 10 ? WeatherWords.percent(chance) : " ")
                             .font(.caption2.weight(.medium))
                             .foregroundStyle(.blue)
                             .frame(maxWidth: .infinity)
@@ -342,7 +343,10 @@ private struct HourlyStrip: View {
     private var highest: Double { hours.map { shown($0.temperature) }.max() ?? 0 }
 
     private var accessibilitySummary: String {
-        "Next \(hoursCovered) hours: " + columns.map { "\(times.hour($0.time)) \(units.degrees($0.temperature)) \($0.condition.name)" }.joined(separator: ", ")
+        "Next \(hoursCovered) hours: " + columns.map { hour in
+            let chance = hour.precipitationChance.flatMap { $0 >= 10 ? " \(WeatherWords.percent($0)) chance of precipitation" : nil } ?? ""
+            return "\(times.hour(hour.time)) \(units.degrees(hour.temperature)) \(hour.condition.name)\(chance)"
+        }.joined(separator: ", ")
     }
 }
 
@@ -352,6 +356,11 @@ private struct DailyList: View {
     let report: WeatherReport
     let units: WeatherUnits
     let times: WeatherTimes
+
+    /// A day's chance of rain or snow, where it's worth mentioning.
+    private static func chance(_ day: WeatherReport.Day) -> String? {
+        day.precipitationChance.flatMap { $0 >= 20 ? WeatherWords.percent($0) : nil }
+    }
 
     private var days: [WeatherReport.Day] { Array(report.daily.drop { $0.date < times.calendar.startOfDay(for: Date()) }.prefix(10)) }
 
@@ -374,7 +383,7 @@ private struct DailyList: View {
                             .frame(width: 46, alignment: .leading)
                         ConditionSymbol(name: day.condition.symbol(isDay: true), size: 15)
                             .frame(width: 22)
-                        Text((day.precipitationChance ?? 0) >= 20 ? "\(Int(day.precipitationChance ?? 0))%" : "")
+                        Text(Self.chance(day) ?? "")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.blue)
                             .frame(width: 30, alignment: .leading)
@@ -385,7 +394,7 @@ private struct DailyList: View {
                         Text(units.degrees(day.high)).monospacedDigit().frame(width: 32, alignment: .trailing)
                     }
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(times.isToday(day.date) ? "Today" : times.weekday(day.date)): \(day.condition.name), low \(units.degrees(day.low)), high \(units.degrees(day.high))")
+                    .accessibilityLabel("\(times.isToday(day.date) ? "Today" : times.weekday(day.date)): \(day.condition.name), low \(units.degrees(day.low)), high \(units.degrees(day.high))" + (Self.chance(day).map { ", \($0) chance of precipitation" } ?? ""))
                 }
             }
         }
@@ -505,8 +514,8 @@ private struct DetailsGrid: View {
                 }
                 if let today, today.precipitation != nil || today.precipitationChance != nil {
                     Tile(title: "Precipitation", symbol: "drop",
-                         value: today.precipitation.map { $0 < 0.1 ? "None" : units.precipitation($0) } ?? "\(Int(today.precipitationChance ?? 0))%",
-                         note: today.precipitation != nil ? "Today" + (today.precipitationChance.map { ", \(Int($0))% chance" } ?? "") : "Chance today")
+                         value: today.precipitation.map { $0 < 0.1 ? "None" : units.precipitation($0) } ?? WeatherWords.percent(today.precipitationChance ?? 0),
+                         note: today.precipitation != nil ? "Today" + (today.precipitationChance.map { ", \(WeatherWords.percent($0)) chance" } ?? "") : "Chance today")
                 }
                 if let change = current.changeSinceYesterday {
                     Tile(title: "Since yesterday", symbol: "clock.arrow.circlepath", value: units.change(change),
@@ -520,8 +529,10 @@ private struct DetailsGrid: View {
                 Tile(title: "Moon", symbol: moon.symbol, value: moon.name, note: "\(Int((moon.illumination * 100).rounded()))% lit")
             }
             if showsAir, let air = report.air, let reading = Self.airReading(air) {
-                Tile(title: "Air quality", symbol: "aqi.medium", value: reading.index.map { "\($0)  \(reading.name)" } ?? reading.name,
-                     note: air.pm25.map { "PM2.5 \(Int($0.rounded())) µg/m³" } ?? air.mainPollutant.map(Self.mostly)) {
+                let detail = air.pm25.map { "PM2.5 \(Int($0.rounded())) µg/m³" } ?? air.mainPollutant.map(Self.mostly)
+                // The name goes under the number: "Unhealthy for sensitive groups" just fits there, with nothing beside it.
+                Tile(title: "Air quality", symbol: "aqi.medium", value: reading.index.map(String.init) ?? reading.name,
+                     note: reading.index == nil ? detail : reading.name.count > 9 ? reading.name : [reading.name, detail].compactMap { $0 }.joined(separator: "  ·  ")) {
                     LevelBar(fraction: min(Double(reading.level) / 5 + 0.08, 1), colors: [.green, .yellow, .orange, .red, .purple, Color(red: 0.5, green: 0, blue: 0.13)])
                 }
             }
@@ -565,7 +576,7 @@ struct Tile<Accessory: View>: View {
                 accessory()
             }
             if let note, !note.isEmpty {
-                Text(note).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(note).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.75)
             }
         }
         .padding(.horizontal, 10)

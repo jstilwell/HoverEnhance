@@ -160,6 +160,9 @@ enum MediaResolver {
             if LocalNetwork.contains(info.imageURL) { info.imageURL = nil }
             if LocalNetwork.contains(info.postURL) { info.postURL = nil }
         }
+        // macOS refuses plain HTTP, except on the local network, so ask for the same thing over HTTPS.
+        info.linkURL = info.linkURL.map(secure)
+        info.imageURL = info.imageURL.map(secure)
         // On YouTube itself, its thumbnails and hover previews are left alone. Text links to its
         // videos and channels get a card about the creator; text links elsewhere preview as usual.
         if YouTube.isYouTube(info.pageURL) {
@@ -192,6 +195,13 @@ enum MediaResolver {
         }
         let images = imageCandidates(for: info)
         return images.isEmpty ? nil : .images(images)
+    }
+
+    private static func secure(_ url: URL) -> URL {
+        guard url.scheme?.lowercased() == "http", !LocalNetwork.contains(url),
+              var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+        components.scheme = "https"
+        return components.url ?? url
     }
 
     /// Full-size image URLs for the hovered image or link, best first.

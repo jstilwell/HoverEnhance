@@ -24,6 +24,14 @@ final class WeatherService {
     private struct Key: Hashable {
         let provider: WeatherProviderID
         let coordinate: Coordinate
+        /// A forecast from before US alerts were turned on has none, which doesn't mean there are none.
+        let asksNWS: Bool
+
+        init(_ provider: WeatherProviderID, at place: WeatherPlace, alertsFromNWS: Bool) {
+            self.provider = provider
+            coordinate = place.coordinate.rounded
+            asksNWS = alertsFromNWS && !provider.hasAlerts && NWSAlerts.covers(place)
+        }
     }
 
     init(http: any WeatherHTTP = URLSessionWeatherHTTP.shared,
@@ -44,8 +52,8 @@ final class WeatherService {
     }
 
     /// A forecast already here for the place, however old, if it's young enough to show.
-    func kept(_ provider: WeatherProviderID, at place: WeatherPlace) -> WeatherReport? {
-        reports[Key(provider: provider, coordinate: place.coordinate.rounded)].flatMap {
+    func kept(_ provider: WeatherProviderID, at place: WeatherPlace, alertsFromNWS: Bool) -> WeatherReport? {
+        reports[Key(provider, at: place, alertsFromNWS: alertsFromNWS)].flatMap {
             Date().timeIntervalSince($0.fetched) < Self.keptFor ? $0 : nil
         }
     }
@@ -53,13 +61,13 @@ final class WeatherService {
     /// A forecast from the provider, unless one fetched in the last ten minutes is here. Lookups for the
     /// same place share one request.
     func report(_ provider: WeatherProviderID, at place: WeatherPlace, alertsFromNWS: Bool, now: Date = Date()) async -> Result<WeatherReport, WeatherError> {
-        let key = Key(provider: provider, coordinate: place.coordinate.rounded)
+        let key = Key(provider, at: place, alertsFromNWS: alertsFromNWS)
         if let report = reports[key], now.timeIntervalSince(report.fetched) < Self.freshFor { return .success(report) }
         if let task = loading[key] { return await task.value }
         let apiKey = savedKey(provider)
         if let refusal = refusals[key], refusal.apiKey == apiKey, now.timeIntervalSince(refusal.time) < Self.refusedFor { return .failure(refusal.error) }
         let http = http
-        let asksNWS = alertsFromNWS && !provider.hasAlerts && NWSAlerts.covers(place)
+        let asksNWS = key.asksNWS
         let lastAlerts = reports[key]?.alerts ?? []
         let task = Task { () -> Result<WeatherReport, WeatherError> in
             if provider.needsKey, apiKey?.isEmpty != false { return .failure(.needsKey) }
@@ -158,7 +166,7 @@ final class WeatherPopupModel {
             return
         }
         refreshFailed = false
-        if let kept = service.kept(provider, at: place) {
+        if let kept = service.kept(provider, at: place, alertsFromNWS: alertsFromNWS) {
             state = .report(kept, place: place)
             if Date().timeIntervalSince(kept.fetched) >= WeatherService.freshFor {
                 isRefreshing = true

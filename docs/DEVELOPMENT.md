@@ -16,6 +16,9 @@ make release # a notarized DMG and a signed appcast (bin/build-release.sh)
 
 Release builds keep hover details out of the log; debug builds log them for `make log`.
 
+Every pull request, and `main`, is built and tested on GitHub (`.github/workflows/test.yml`). Pull
+requests merge only once that passes.
+
 `Tests/Manual/preview-test.html` has an example, or where to find one, for each preview case.
 
 Nothing runs without Accessibility access. On first launch a welcome window opens the Accessibility
@@ -65,8 +68,10 @@ app).
   they declare they open, and `OtherAppsPolicy` decides what may load outside browsers.
 - `PreviewController` shows items in `PreviewPanel`: images via `ImageLoader` (downloaded through
   `LimitedDownloader`, which stops at the size limit, sized up before decoding by
-  `ImageDecoder.Picture`, and downsampled off the main thread), videos
-  via `VideoPlayback` (AVPlayer). A spinner stands in for a preview that takes a moment. A small
+  `ImageDecoder.Picture`, and downsampled off the main thread and the loader's actor, so a huge one
+  holds up no other), videos
+  via `VideoPlayback` (AVPlayer), and cards in a `CardHostingView`, drawn smaller where there isn't
+  room for all of one. A spinner stands in for a preview that takes a moment. A small
   click-through notch sits under the cursor and joins it to the preview (`PreviewGeometry`); moving
   off the notch any way but onto the preview ends the hover at once. Clicking, Esc, and switching
   apps or Spaces end it too, as does scrolling anywhere else. An `EventTap` (an active event tap)
@@ -84,12 +89,15 @@ app).
   zip's central directory, `AppBundleInfo` an app's Info.plist and signature (a developer's name only
   from a certificate Apple issued), and `GitRepository` a
   repository's branch and remote from its `.git`. Git itself is never run: a repository's settings
-  can make it run commands, and a hovered folder can come from anywhere. Only regular files are
-  opened (`FileDetails.isRegularFile`): a named pipe would wait forever for a writer. `FileUsers` finds apps
+  can make it run commands, and a hovered folder can come from anywhere. For the same reason a path or
+  link in one isn't followed to a server (`FileDetails.mayFollow`). Only regular files are
+  opened (`FileDetails.isRegularFile`): a named pipe would wait forever for a writer. An app's files are
+  checked against its signature, for every kind of Mac it runs on, in `AppBundleInfo.FileSeals`. `FileUsers` finds apps
   whose windows show the file (`AXDocument`) and processes that hold it open, map it, or work in it
   (`proc_listpidspath`), and quits them. The card grows as slower details fill in
   (`CardHostingView`). `MediaMetadata` reads audio and video files' own tags (ID3, iTunes,
-  QuickTime) and tracks with AVFoundation, since Spotlight often hasn't. Images, videos, and audio
+  QuickTime) and tracks with AVFoundation, since Spotlight often hasn't, but not tags so big or so
+  many that AVFoundation would take minutes. Images, videos, and audio
   show large in `FileMediaCardView`, with the card beside or below them as `FileMediaLayout`
   decides; songs play through `VideoPlayback` too. Songs and videos have a `TransportBar` under them,
   following the player through a `MediaTransport`; AVKit's own controls show only while the cursor is
@@ -120,7 +128,8 @@ app).
   `NetworkTraffic` turns the routing socket's 64-bit interface counters (`InterfaceCounters`) into speeds
   once a second while the popup is open, keeping a minute between hovers. `PublicAddressService` asks
   addr.fyi's `/json` for the public address, timing the handshake (TCP's, or QUIC's over HTTP/3) of a connection
-  of its own for the latency, and keeps the answer five minutes or until the network changes. Clicking a menu bar item opens
+  of its own for the latency, and keeps the answer five minutes or until the network changes, or not at all through a VPN, whose server
+  can change with nothing on the Mac to show it. Clicking a menu bar item opens
   its own menu, so `MenuBarClicks` keeps that item's popup away until a click elsewhere, a second click on
   it, or Esc closes the menu; this applies to the weather popup too. Settings → macOS
   (`MacOSSettingsView`) is where popups for the other system items (Sound, Control Center, the clock)
@@ -153,11 +162,12 @@ app).
   IMDb, a name that's no member's) is nothing to show, not a failure. Likes are behind the check
   too, and get no card. With cards off, links to them preview as before. The unit tests read
   trimmed pages; `make live` asks the real site, to notice when its pages change.
-- A second `EventTap`, for key presses, is on only while a preview shows an image, a
-  video from the web, or a card, and looks only for the copy, save, and save-as shortcuts in Settings
-  (⌘C, ⌘S, ⇧⌘S to start; `Shortcut.matches` goes by the character a letter key types, so they follow
-  the keyboard layout), which it swallows so the app underneath doesn't copy or save too; every other
-  key passes untouched. Images and videos from the web also get `PreviewActionBarView`, in a panel of
+- A second `EventTap`, for key presses, is on only while a preview is up, and looks only for Esc by
+  itself and, for an image, a video from the web, or a card, the copy, save, and save-as shortcuts in
+  Settings (⌘C, ⌘S, ⇧⌘S to start; `Shortcut.matches` goes by the character a letter key types, so they
+  follow the keyboard layout). It swallows them, so Esc doesn't also leave full screen, nor the app
+  underneath copy or save too; every other key passes untouched, as does Esc while a menu bar item's
+  menu may be open. Images and videos from the web also get `PreviewActionBarView`, in a panel of
   its own under the preview (`PreviewGeometry.actionBarFrame`; above it, or inside its top, when
   there's no room), shown while the cursor is on the preview, whose space and the gap to it count as
   the preview. `PreviewActions` copies an image as it was downloaded
@@ -185,7 +195,8 @@ app).
   gives AVPlayer.
 - Reddit answers scripted requests with a JavaScript check; `WebPageLoader` passes it in an
   offscreen WebKit view and shares the cookie with URLSession. The view loads no images, media, or
-  fonts (a content rule list): only the page's text is read.
+  fonts, and other sites' scripts only from the hosts the checks need (a content rule list): only the
+  page's text is read. AirPlay and WebRTC are off in it, as in players.
 - Chromium browsers and Electron apps only expose web content to accessibility on request, so the
   inspector sets `AXEnhancedUserInterface` (Chromium) or `AXManualAccessibility` (Electron) on them
   the first time it sees them, if previews could appear there (not excluded; Electron apps only with

@@ -171,17 +171,21 @@ final class FileCard {
 
 extension String {
     /// With characters that hide or rearrange text written out as their codes, so a name reads as what it
-    /// is: control characters, and the direction overrides that can make "invoice\u{202E}fdp.app" look like
-    /// "invoiceppa.pdf".
+    /// is: control characters, line breaks, ones that take no room, and the direction overrides that can make
+    /// "invoice\u{202E}fdp.app" look like "invoiceppa.pdf". Joiners and variation selectors stay, which some
+    /// languages and emoji need, and so do the tags that spell a flag such as England's after a black one.
     var showingHiddenCharacters: String {
         var shown = ""
+        var inFlag = false
         for scalar in unicodeScalars {
-            switch scalar.value {
-            case 0x00 ... 0x1F, 0x7F ... 0x9F, 0x202A ... 0x202E, 0x2066 ... 0x2069:
-                shown += String(format: "<U+%04X>", scalar.value)
-            default:
-                shown.unicodeScalars.append(scalar)
+            let isTag = (0xE0020 ... 0xE007F).contains(scalar.value)
+            inFlag = scalar == "\u{1F3F4}" || inFlag && isTag
+            let isHidden = switch scalar.value {
+            case 0x00 ... 0x1F, 0x7F ... 0x9F, 0x2028, 0x2029: true
+            case 0x200C, 0x200D: false
+            default: scalar.properties.isDefaultIgnorableCodePoint && !scalar.properties.isVariationSelector && !(inFlag && isTag)
             }
+            if isHidden { shown += String(format: "<U+%04X>", scalar.value) } else { shown.unicodeScalars.append(scalar) }
         }
         return shown
     }

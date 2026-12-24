@@ -105,7 +105,7 @@ final class EmbedPlayer: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptM
         isSuspended = false
     }
 
-    private static let disableWebRTC = WKUserScript(
+    static let disableWebRTC = WKUserScript(
         source: """
         for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection", "RTCDataChannel"]) {
           try { Object.defineProperty(window, name, { value: undefined, configurable: false }); } catch {}

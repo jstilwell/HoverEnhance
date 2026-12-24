@@ -45,7 +45,9 @@ struct AppBundleInfo: Sendable, Equatable {
     static func signature(of url: URL, timeout: TimeInterval = 4) -> String? {
         var code: SecStaticCode?
         guard SecStaticCodeCreateWithPath(url as CFURL, [], &code) == errSecSuccess, let code else { return nil }
-        let quick = SecCSFlags(rawValue: kSecCSDoNotValidateExecutable | kSecCSDoNotValidateResources)
+        // All of a universal program's architectures: only this Mac's own is checked otherwise, and another
+        // swapped in for the rest would pass as the developer's.
+        let quick = SecCSFlags(rawValue: kSecCSDoNotValidateExecutable | kSecCSDoNotValidateResources | kSecCSCheckAllArchitectures)
         let validity = SecStaticCodeCheckValidity(code, quick, nil)
         if validity == errSecCSUnsigned { return "Not signed" }
 
@@ -76,7 +78,7 @@ struct AppBundleInfo: Sendable, Equatable {
         switch FileSeals.check(url, timeout: timeout) {
         case .intact?: return signer
         case .broken?: return signer + " · files changed since signing"
-        case nil: return signer + " · files not checked"
+        case .unknown?, nil: return signer + " · files not checked"
         }
     }
 
@@ -85,33 +87,48 @@ struct AppBundleInfo: Sendable, Equatable {
     /// system can't stop it; answers are kept a few minutes, for the next hover. (A file changed deep in an
     /// app doesn't change the app's own date, so they aren't kept longer.)
     enum FileSeals {
-        enum Seal: Sendable { case intact, broken }
+        enum Seal: Sendable {
+            case intact, broken
+            /// Something in it couldn't be read, which says nothing about whether it changed.
+            case unknown
+        }
 
         private struct State {
             var known: [String: (seal: Seal, time: Date)] = [:]
             var running: [String: DispatchGroup] = [:]
             /// The app asked about last. Checks still waiting for any other are dropped: the cursor has moved on.
             var latest: String?
+            /// One check at a time: each reads its whole app, and a sweep down Applications would start them all.
+            var queue = FileSeals.newQueue()
+            /// The check under way on `queue`, and since when.
+            var underWay: (key: String, since: Date)?
         }
         private static let state = OSAllocatedUnfairLock(initialState: State())
         private static let lifetime: TimeInterval = 5 * 60
-        /// One check at a time: each reads its whole app, and a sweep down Applications would start them all.
-        private static let queue = DispatchQueue(label: "com.jessestilwell.HoverEnhance.seals", qos: .utility)
+        private static func newQueue() -> DispatchQueue { DispatchQueue(label: "com.jessestilwell.HoverEnhance.seals", qos: .utility) }
 
-        static func check(_ url: URL, timeout: TimeInterval) -> Seal? {
+        /// A check still going after `stuckAfter` may never end, as on an app with a named pipe among its
+        /// files, and the system can't stop it: the ones after it go on without it.
+        static func check(_ url: URL, timeout: TimeInterval, stuckAfter: TimeInterval = 120) -> Seal? {
             let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
             let key = "\(url.path(percentEncoded: false))@\(modified?.timeIntervalSince1970 ?? 0)"
             let running = state.withLock { current -> DispatchGroup? in
                 current.latest = key
                 current.known = current.known.filter { Date().timeIntervalSince($0.value.time) < lifetime }
                 if current.known[key] != nil { return nil }
+                if let stuck = current.underWay, Date().timeIntervalSince(stuck.since) > stuckAfter {
+                    current.queue = newQueue()
+                    current.underWay = nil
+                    // The ones waiting behind it never start there.
+                    current.running = current.running.filter { $0.key == stuck.key }
+                }
                 if let group = current.running[key] { return group }
                 let group = DispatchGroup()
                 group.enter()
                 current.running[key] = group
-                queue.async {
+                current.queue.async {
                     let isWanted = state.withLock { current in
-                        if current.latest != key { current.running[key] = nil }
+                        if current.latest != key { current.running[key] = nil } else { current.underWay = (key, Date()) }
                         return current.latest == key
                     }
                     guard isWanted else { return group.leave() }
@@ -119,6 +136,7 @@ struct AppBundleInfo: Sendable, Equatable {
                     state.withLock {
                         $0.known[key] = (seal, Date())
                         $0.running[key] = nil
+                        if $0.underWay?.key == key { $0.underWay = nil }
                     }
                     group.leave()
                 }
@@ -131,7 +149,9 @@ struct AppBundleInfo: Sendable, Equatable {
         private static func fullCheck(_ url: URL) -> Seal {
             var code: SecStaticCode?
             guard SecStaticCodeCreateWithPath(url as CFURL, [], &code) == errSecSuccess, let code else { return .broken }
-            return SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSCheckNestedCode), nil) == errSecSuccess ? .intact : .broken
+            let status = SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSCheckNestedCode | kSecCSCheckAllArchitectures), nil)
+            // 100000 and up are the system's own errors, such as a file this app may not read.
+            return status == errSecSuccess ? .intact : status >= 100_000 ? .unknown : .broken
         }
     }
 }

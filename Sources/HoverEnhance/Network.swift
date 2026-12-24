@@ -217,7 +217,11 @@ enum NetworkReader {
         if let name = primaryName, isTunnel(name) {
             // A VPN carries the traffic; describe the connection it rides on.
             snapshot.vpnInterface = name
-            primaryName = physicalInterface(in: store) ?? name
+            if let physical = physicalService(value) {
+                primaryName = physical.interface
+                // The router in the global state is the tunnel's; this one is the network's.
+                snapshot.addresses.router = physical.router ?? snapshot.addresses.router
+            }
         }
         if let dns = value("State:/Network/Global/DNS") {
             snapshot.addresses.dnsServers = dns["ServerAddresses"] as? [String] ?? []
@@ -232,10 +236,6 @@ enum NetworkReader {
             snapshot.addresses.subnetMask = (ipv4?["SubnetMasks"] as? [String])?.first
             let ipv6 = value("State:/Network/Interface/\(name)/IPv6")?["Addresses"] as? [String] ?? []
             snapshot.addresses.ipv6 = ipv6.filter { !$0.lowercased().hasPrefix("fe80") }
-            // With a VPN, the tunnel's router is the one in the global state; the physical one's is the network's.
-            if snapshot.vpnInterface != nil {
-                snapshot.addresses.router = routerOf(interface: name, in: store) ?? snapshot.addresses.router
-            }
             let kind: NetworkSnapshot.Connection.Kind = name == wifiName ? .wifi : isEthernet(name) ? .ethernet : .other
             snapshot.primary = NetworkSnapshot.Connection(
                 interface: name, kind: kind, name: displayName(of: name) ?? (kind == .wifi ? "Wi-Fi" : name),
@@ -278,23 +278,18 @@ enum NetworkReader {
         }
     }
 
-    /// The first service's interface, in the order set in System Settings, that has an address.
-    private static func physicalInterface(in store: SCDynamicStore) -> String? {
-        guard let order = (SCDynamicStoreCopyValue(store, "Setup:/Network/Global/IPv4" as CFString) as? [String: Any])?["ServiceOrder"] as? [String] else { return nil }
-        for service in order {
-            guard let state = SCDynamicStoreCopyValue(store, "State:/Network/Service/\(service)/IPv4" as CFString) as? [String: Any],
-                  let name = state["InterfaceName"] as? String, !isTunnel(name), state["Addresses"] != nil else { continue }
-            return name
-        }
-        return nil
-    }
-
-    private static func routerOf(interface: String, in store: SCDynamicStore) -> String? {
-        let keys = SCDynamicStoreCopyKeyList(store, "State:/Network/Service/.*/IPv4" as CFString) as? [String] ?? []
-        for key in keys {
-            guard let state = SCDynamicStoreCopyValue(store, key as CFString) as? [String: Any],
-                  state["InterfaceName"] as? String == interface else { continue }
-            return state["Router"] as? String
+    /// The connection a VPN rides on: the first service that isn't a tunnel, in the order set in System
+    /// Settings, with an address. On an IPv6-only network that's one with a router, since any interface gives
+    /// itself an IPv6 address. `value` reads configd's store.
+    static func physicalService(_ value: (String) -> [String: Any]?) -> (interface: String, router: String?)? {
+        let order = value("Setup:/Network/Global/IPv4")?["ServiceOrder"] as? [String] ?? []
+        for family in ["IPv4", "IPv6"] {
+            for service in order {
+                guard let state = value("State:/Network/Service/\(service)/\(family)"), let name = state["InterfaceName"] as? String,
+                      !isTunnel(name), state["Addresses"] != nil else { continue }
+                let router = state["Router"] as? String
+                if family == "IPv4" || router != nil { return (name, router) }
+            }
         }
         return nil
     }

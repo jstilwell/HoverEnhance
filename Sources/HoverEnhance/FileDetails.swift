@@ -38,7 +38,7 @@ struct FileDetails: Sendable, Equatable {
     var exposure: Exposure?
     /// "H.264", "AAC".
     var codecs: [String] = []
-    /// Kilobits per second, as Spotlight records it.
+    /// Kilobits per second.
     var bitRate: Double?
     var artist: String?
     var album: String?
@@ -142,7 +142,7 @@ struct FileDetails: Sendable, Equatable {
             details.codecs = attribute(kMDItemCodecs) ?? []
             let total: Double? = attribute(kMDItemTotalBitRate)
             let parts = [attribute(kMDItemVideoBitRate), attribute(kMDItemAudioBitRate)].compactMap { $0 as Double? }
-            details.bitRate = total ?? (parts.isEmpty ? nil : parts.reduce(0, +))
+            details.bitRate = bitRate(indexed: total ?? parts.reduce(0, +), isAudio: values?.contentType?.conforms(to: .audio) == true)
         }
         if options.shows(.music), values?.contentType?.conforms(to: .audio) == true {
             details.artist = (attribute(kMDItemAuthors) as [String]?).map { $0.joined(separator: ", ") }
@@ -281,14 +281,90 @@ struct FileDetails: Sendable, Equatable {
         return stat(url.path(percentEncoded: false), &info) == 0 && info.st_mode & S_IFMT == S_IFREG
     }
 
-    /// Whether the program a bundle names, where there is one, is a plain file.
-    static func hasReadableProgram(_ bundle: URL) -> Bool {
-        guard let info = CFBundleCopyInfoDictionaryInDirectory(bundle as CFURL) as? [String: Any],
-              let name = info[kCFBundleExecutableKey as String] as? String else { return true }
-        // A Mac bundle keeps it in Contents/MacOS, an iOS-style one at the top.
-        return [bundle.appending(path: "Contents/MacOS").appending(path: name), bundle.appending(path: name)].allSatisfy { program in
-            !FileManager.default.fileExists(atPath: program.path(percentEncoded: false)) || isRegularFile(program)
+    /// Whether what something in `folder` names or links to may be read. A downloaded folder can lead
+    /// anywhere, so one on this Mac can't send HoverEnhance to a server: a network volume, or a folder that
+    /// mounts one when it's opened. Links are followed here a step at a time, since asking macOS about what's
+    /// behind one already goes there.
+    static func mayFollow(_ url: URL, from folder: URL) -> Bool {
+        isOnThisMac(url) || !isOnThisMac(folder)
+    }
+
+    private static func isOnThisMac(_ url: URL) -> Bool {
+        var path = ""
+        var steps = Array(url.absoluteURL.path(percentEncoded: false).split(separator: "/").reversed())
+        var links = 0
+        while let step = steps.popLast() {
+            if step == "." { continue }
+            if step == ".." {
+                path = String(path[..<(path.lastIndex(of: "/") ?? path.startIndex)])
+                continue
+            }
+            let next = "\(path)/\(step)"
+            guard isNamedOnThisMac(next) else { return false }
+            var info = stat()
+            // Nothing there, or nothing this app may see: there's nothing to read either. Any other failure,
+            // such as a path too long to ask about, may still be one macOS can follow.
+            guard lstat(next, &info) == 0 else { return [ENOENT, ENOTDIR, EACCES, EPERM].contains(errno) }
+            if info.st_mode & S_IFMT == S_IFLNK {
+                links += 1
+                guard links <= 32, let target = try? FileManager.default.destinationOfSymbolicLink(atPath: next) else { return false }
+                if target.hasPrefix("/") { path = "" }
+                steps += target.split(separator: "/").reversed()
+            } else {
+                path = next
+            }
         }
+        return (try? URL(filePath: path.isEmpty ? "/" : path).resourceValues(forKeys: [.volumeIsLocalKey]))?.volumeIsLocal ?? false
+    }
+
+    /// Told by name alone: even asking about something in these can mount the server it names. macOS also
+    /// takes a prefix like "/.nofollow" off a path, whatever comes after it.
+    private static func isNamedOnThisMac(_ path: String) -> Bool {
+        // Uppercase first, which also turns letters such as "ſ" into the ones the disk takes them for.
+        var parts = path.uppercased().lowercased().split(separator: "/")
+        if parts.starts(with: ["system", "volumes", "data"]) { parts.removeFirst(3) }
+        guard let first = parts.first else { return true }
+        return !["net", "home", "network"].contains(first) && !first.hasPrefix(".")
+    }
+
+    /// Whether everything macOS may read to describe a bundle is a plain file on this Mac: its Info.plist,
+    /// program, and signature, in each folder it looks for them in.
+    static func hasReadableProgram(_ bundle: URL, isWrapped: Bool = false) -> Bool {
+        let manager = FileManager.default
+        let homes = [".", "Contents", "Versions/Current", "Versions/Current/Resources"]
+        for place in homes + homes.map({ $0 + "/_CodeSignature" }) + ["Contents/MacOS", "Resources", "Support Files"] {
+            let folder = bundle.appending(path: place)
+            guard mayFollow(folder, from: bundle) else { return false }
+            guard manager.fileExists(atPath: folder.path(percentEncoded: false)) else { continue }
+            let items: [URL]
+            do {
+                items = try manager.contentsOfDirectory(at: folder.resolvingSymlinksInPath(), includingPropertiesForKeys: [.fileResourceTypeKey])
+            } catch {
+                // macOS keeping a folder such as Downloads from this app keeps everything in it too. One whose
+                // own permissions hide its list may still have files that open.
+                guard ((error as NSError).userInfo[NSUnderlyingErrorKey] as? NSError)?.code == Int(EPERM) else { return false }
+                continue
+            }
+            for item in items {
+                switch (try? item.resourceValues(forKeys: [.fileResourceTypeKey]))?.fileResourceType {
+                case .regular, .directory: continue
+                case .symbolicLink:
+                    guard mayFollow(item, from: bundle) else { return false }
+                    var isFolder: ObjCBool = false
+                    let leadsSomewhere = manager.fileExists(atPath: item.path(percentEncoded: false), isDirectory: &isFolder)
+                    guard !leadsSomewhere || isFolder.boolValue || isRegularFile(item) else { return false }
+                default: return false
+                }
+            }
+        }
+        // An iPhone app on a Mac is a link to the real one, which is read in its place.
+        let wrapped = bundle.appending(path: "WrappedBundle")
+        if manager.fileExists(atPath: wrapped.path(percentEncoded: false)) {
+            guard !isWrapped, hasReadableProgram(wrapped.resolvingSymlinksInPath(), isWrapped: true) else { return false }
+        }
+        // A program is named, not placed, or it could be anywhere. macOS falls back to an older key for it.
+        let info = CFBundleCopyInfoDictionaryInDirectory(bundle as CFURL) as? [String: Any] ?? [:]
+        return [kCFBundleExecutableKey as String, "NSExecutable"].allSatisfy { !(info[$0] as? String ?? "").contains("/") }
     }
 
     /// Dimensions, camera, and exposure from the image's header, for what Spotlight didn't have.
@@ -364,6 +440,13 @@ struct FileDetails: Sendable, Equatable {
     /// "24 fps", "29.97 fps".
     static func formatFrameRate(_ rate: Double) -> String {
         (rate.rounded() == rate ? String(Int(rate)) : String(format: "%.2f", rate)) + " fps"
+    }
+
+    /// Kilobits per second from what Spotlight has: its audio importer records bits, and its video importer
+    /// kilobits. Nil for none, and for what no media has: any file can carry a value of its own.
+    static func bitRate(indexed value: Double, isAudio: Bool) -> Double? {
+        let kilobits = isAudio ? value / 1000 : value
+        return kilobits > 0 && kilobits < 1e9 ? kilobits : nil
     }
 
     /// "658 kbps", "4.2 Mbps".

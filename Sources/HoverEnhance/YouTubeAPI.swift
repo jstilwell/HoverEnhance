@@ -69,7 +69,7 @@ enum YouTubeAPI {
     }
 
     private static func send(_ method: String, _ path: String, query: [String: String], body: [String: Any]? = nil, token: String) async throws -> Data {
-        let (data, response) = try await URLSession.shared.data(for: request(method, path, query: query, body: body, token: token))
+        let (data, response) = try await GoogleOAuth.session.data(for: request(method, path, query: query, body: body, token: token))
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else { throw failure(status: status, data: data) }
         return data

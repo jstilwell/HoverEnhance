@@ -17,16 +17,16 @@ struct GitRepository: Sendable, Equatable {
     static func read(_ folder: URL) -> GitRepository? {
         guard let gitDirectory = gitDirectory(of: folder) else { return nil }
         let common = commonDirectory(of: gitDirectory)
-        let head = text(at: gitDirectory.appending(path: "HEAD")).flatMap(parseHead)
-        let config = text(at: common.appending(path: "config"))
+        let head = text(at: gitDirectory.appending(path: "HEAD"), from: gitDirectory).flatMap(parseHead)
+        let config = text(at: common.appending(path: "config"), from: gitDirectory)
         return GitRepository(head: head, remote: config.flatMap(remote(inConfig:)).map(withoutCredentials))
     }
 
     /// Worktrees keep their own HEAD but share the main repository's config.
     private static func commonDirectory(of gitDirectory: URL) -> URL {
-        text(at: gitDirectory.appending(path: "commondir")).map {
-            URL(filePath: $0.trimmingCharacters(in: .whitespacesAndNewlines), directoryHint: .isDirectory, relativeTo: gitDirectory).standardized
-        } ?? gitDirectory
+        guard let text = text(at: gitDirectory.appending(path: "commondir"), from: gitDirectory) else { return gitDirectory }
+        let common = URL(filePath: text.trimmingCharacters(in: .whitespacesAndNewlines), directoryHint: .isDirectory, relativeTo: gitDirectory).standardized
+        return FileDetails.mayFollow(common, from: gitDirectory) ? common : gitDirectory
     }
 
     /// `.git` is a folder, or for worktrees and submodules a file naming the real one. Either way the Git
@@ -35,17 +35,19 @@ struct GitRepository: Sendable, Equatable {
         let folder = URL(filePath: folder.path(percentEncoded: false), directoryHint: .isDirectory)
         let dotGit = folder.appending(path: ".git")
         var isFolder: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: dotGit.path(percentEncoded: false), isDirectory: &isFolder) else { return nil }
+        guard FileDetails.mayFollow(dotGit, from: folder),
+              FileManager.default.fileExists(atPath: dotGit.path(percentEncoded: false), isDirectory: &isFolder) else { return nil }
         if isFolder.boolValue { return folder.appending(path: ".git", directoryHint: .isDirectory) }
-        guard let text = text(at: dotGit), text.hasPrefix("gitdir:") else { return nil }
+        guard let text = text(at: dotGit, from: folder), text.hasPrefix("gitdir:") else { return nil }
         let path = text.dropFirst("gitdir:".count).trimmingCharacters(in: .whitespacesAndNewlines)
-        return URL(filePath: path, directoryHint: .isDirectory, relativeTo: folder).standardized
+        let directory = URL(filePath: path, directoryHint: .isDirectory, relativeTo: folder).standardized
+        return FileDetails.mayFollow(directory, from: folder) ? directory : nil
     }
 
     /// The start of a small file. A repository can come from anywhere, and these files are never large in
     /// a real one, so a huge one isn't read whole.
-    private static func text(at url: URL, upTo limit: Int = 1 << 20) -> String? {
-        guard FileDetails.isRegularFile(url), let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+    private static func text(at url: URL, from folder: URL, upTo limit: Int = 1 << 20) -> String? {
+        guard FileDetails.mayFollow(url, from: folder), FileDetails.isRegularFile(url), let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
         return (try? handle.read(upToCount: limit)).map { String(decoding: $0, as: UTF8.self) }
     }
