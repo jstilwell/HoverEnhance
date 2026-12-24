@@ -4,6 +4,8 @@ CONFIG    ?= debug
 APP       ?= build/$(APP_NAME).app
 # Xcode's toolchain: a swiftly-installed one earlier on PATH may not match the current SDK.
 SWIFT     := xcrun swift
+# Builds use exactly what Package.resolved pins, and stop if it's out of date, instead of rewriting it.
+PINNED    := --force-resolved-versions
 # Extra `swift build` flags, such as the architectures of a universal build.
 BUILD_FLAGS ?=
 # A stable signing identity keeps the Accessibility grant valid across rebuilds; ad-hoc (-) doesn't.
@@ -25,14 +27,14 @@ RESOURCES      := $(filter-out Resources/Info.plist,$(shell git ls-files Resourc
 .PHONY: build app run stop test live log clean release-app release print-developer-id
 
 build:
-	$(SWIFT) build -c $(CONFIG) $(BUILD_FLAGS)
+	$(SWIFT) build $(PINNED) -c $(CONFIG) $(BUILD_FLAGS)
 
 SPARKLE := $(APP)/Contents/Frameworks/Sparkle.framework
 
 app: build
 	rm -rf "$(APP)"
 	mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources" "$(APP)/Contents/Frameworks"
-	BIN="$$($(SWIFT) build -c $(CONFIG) $(BUILD_FLAGS) --show-bin-path)" && \
+	BIN="$$($(SWIFT) build $(PINNED) -c $(CONFIG) $(BUILD_FLAGS) --show-bin-path)" && \
 		cp "$$BIN/$(APP_NAME)" "$(APP)/Contents/MacOS/" && \
 		ditto "$$BIN/Sparkle.framework" "$(SPARKLE)"
 	# Sparkle's XPC services are only for sandboxed apps.
@@ -53,11 +55,11 @@ run: app stop
 	open "$(APP)"
 
 test:
-	$(SWIFT) test
+	$(SWIFT) test $(PINNED)
 
 # The parsers against the real sites, which the other tests never ask.
 live:
-	HOVERENHANCE_LIVE=1 $(SWIFT) test --filter Live
+	HOVERENHANCE_LIVE=1 $(SWIFT) test $(PINNED) --filter Live
 
 stop:
 	@pkill -x $(APP_NAME) && sleep 0.5 || true
