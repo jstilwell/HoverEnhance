@@ -242,12 +242,7 @@ final class AppSettings {
     }
 
     /// The folder Save puts files in: the one chosen, while it's there, or Downloads.
-    var saveFolderInUse: URL {
-        var isFolder: ObjCBool = false
-        guard let saveFolder, FileManager.default.fileExists(atPath: saveFolder.path(percentEncoded: false), isDirectory: &isFolder),
-              isFolder.boolValue else { return PreviewActions.downloads }
-        return saveFolder
-    }
+    var saveFolderInUse: URL { PreviewActions.folder(saveFolder) }
 
     /// A shortcut turned off is kept as empty data: removing the key would bring back the default.
     private func setShortcut(_ shortcut: Shortcut?, forKey key: String) {

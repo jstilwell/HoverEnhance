@@ -67,7 +67,8 @@ app).
   `LimitedDownloader`, which stops at the size limit, sized up before decoding by
   `ImageDecoder.Picture`, and downsampled off the main thread and the loader's actor, so a huge one
   holds up no other), videos
-  via `VideoPlayback` (AVPlayer). A spinner stands in for a preview that takes a moment. A small
+  via `VideoPlayback` (AVPlayer), and cards in a `CardHostingView`, drawn smaller where there isn't
+  room for all of one. A spinner stands in for a preview that takes a moment. A small
   click-through notch sits under the cursor and joins it to the preview (`PreviewGeometry`); moving
   off the notch any way but onto the preview ends the hover at once. Clicking, Esc, and switching
   apps or Spaces end it too, as does scrolling anywhere else. An `EventTap` (an active event tap)
@@ -124,7 +125,8 @@ app).
   `NetworkTraffic` turns the routing socket's 64-bit interface counters (`InterfaceCounters`) into speeds
   once a second while the popup is open, keeping a minute between hovers. `PublicAddressService` asks
   addr.fyi's `/json` for the public address, timing the handshake (TCP's, or QUIC's over HTTP/3) of a connection
-  of its own for the latency, and keeps the answer five minutes or until the network changes. Clicking a menu bar item opens
+  of its own for the latency, and keeps the answer five minutes or until the network changes, or not at all through a VPN, whose server
+  can change with nothing on the Mac to show it. Clicking a menu bar item opens
   its own menu, so `MenuBarClicks` keeps that item's popup away until a click elsewhere, a second click on
   it, or Esc closes the menu; this applies to the weather popup too. Settings → macOS
   (`MacOSSettingsView`) is where popups for the other system items (Sound, Control Center, the clock)

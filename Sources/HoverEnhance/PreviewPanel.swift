@@ -324,23 +324,34 @@ final class PreviewPanel {
         present(webView, naturalSize: size, counter: counter, interactive: true, anchor: anchor)
     }
 
-    /// Any interactive view, at its own fitting size; used for cards. `item` is a menu bar item's
-    /// frame, for a card that hangs under it.
-    func show(_ view: NSView, counter: String?, anchor: CGPoint, item: CGRect? = nil) {
+    /// A card, at its own fitting size where there's room. `item` is a menu bar item's frame, for a card
+    /// that hangs under it.
+    func show(_ card: any PreviewCard, counter: String?, anchor: CGPoint, item: CGRect? = nil) {
         imageView.image = nil
         playerView.player = nil
-        card = (view.fittingSize, counter, anchor, item)
-        present(view, naturalSize: view.fittingSize, counter: counter, interactive: true, anchor: anchor, item: item)
+        let size = card.fittingSize
+        self.card = (size, counter, anchor, item)
+        present(card, naturalSize: size, counter: counter, interactive: true, anchor: anchor, item: item)
+        Self.fit(card, natural: size)
+    }
+
+    /// Draws a card smaller, whole, where its frame is less than its `natural` size: it would be cut off,
+    /// buttons at the bottom and all. Images, videos, and players scale by themselves.
+    static func fit(_ card: any PreviewCard, natural: CGSize) {
+        let scale = min(card.frame.width / natural.width, card.frame.height / natural.height)
+        // A hair less is only the frame's rounding, which would blur the text for nothing.
+        card.scaling.scale = scale > 0.99 ? 1 : scale
     }
 
     /// Resizes a card on screen whose content changed size, such as a list that filled in.
-    func refit(_ view: NSView) {
-        guard content === view, panel.isVisible, !isHiding, let card else { return }
-        let size = view.fittingSize
+    func refit(_ card: any PreviewCard) {
+        guard content === card, panel.isVisible, !isHiding, let shown = self.card else { return }
+        let size = card.fittingSize
         // Setting the frame can make SwiftUI ask again; an unchanged size ends it there.
-        guard abs(size.width - card.size.width) > 0.5 || abs(size.height - card.size.height) > 0.5 else { return }
+        guard abs(size.width - shown.size.width) > 0.5 || abs(size.height - shown.size.height) > 0.5 else { return }
         self.card?.size = size
-        present(view, naturalSize: size, counter: card.counter, interactive: true, anchor: card.anchor, item: card.item)
+        present(card, naturalSize: size, counter: shown.counter, interactive: true, anchor: shown.anchor, item: shown.item)
+        Self.fit(card, natural: size)
     }
 
     /// Fades the preview out. What it showed is let go once it's gone, unless it's shown again first.
@@ -464,9 +475,40 @@ final class PreviewPanel {
     }
 }
 
+/// How much smaller than its own size a card is drawn.
+@MainActor @Observable
+final class CardScaling {
+    var scale: CGFloat = 1
+}
+
+/// A view `PreviewPanel` shows as a card.
+@MainActor
+protocol PreviewCard: NSView {
+    var scaling: CardScaling { get }
+}
+
+/// A card laid out at its own size and drawn at `scaling`'s. Scaled here and not by AppKit, which scales
+/// what a hosting view draws but not where it takes clicks.
+struct ScaledCard<Content: View>: View {
+    let content: Content
+    let scaling: CardScaling
+
+    var body: some View { content.fixedSize().scaleEffect(scaling.scale) }
+}
+
 /// Hosts a SwiftUI card and reports when its content wants a different size, so the panel can refit it.
-final class CardHostingView<Content: View>: NSHostingView<Content> {
+final class CardHostingView<Content: View>: NSHostingView<ScaledCard<Content>>, PreviewCard {
+    let scaling: CardScaling
     var onSizeChange: (@MainActor () -> Void)?
+
+    convenience init(_ content: Content) { self.init(rootView: ScaledCard(content: content, scaling: CardScaling())) }
+
+    required init(rootView: ScaledCard<Content>) {
+        scaling = rootView.scaling
+        super.init(rootView: rootView)
+    }
+
+    @available(*, unavailable) required dynamic init?(coder: NSCoder) { fatalError("not from a nib") }
 
     override func invalidateIntrinsicContentSize() {
         super.invalidateIntrinsicContentSize()

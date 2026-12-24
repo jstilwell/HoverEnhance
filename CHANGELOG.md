@@ -13,6 +13,9 @@ All notable changes to this project will be documented in this file.
 - SVG drawings no longer enlarge: a tiny one could freeze the app for minutes.
 - With "Only links to known sites" on for other apps, a known site's link no longer falls back to an image from anywhere else.
 - The air quality index from OpenWeatherMap, WeatherAPI.com, and Pirate Weather now counts ozone, not only particles.
+- A card too tall for the space beside the cursor is drawn smaller, instead of losing its bottom, buttons and all.
+- Scrolling an album shows which photo is coming if it takes a moment, and says so if it couldn't be loaded.
+- Saving to a slow or sleeping disk no longer freezes the app.
 - The network popup looks up the public address each time you're on a VPN, instead of showing the last server's for up to five minutes.
 - Updated Sparkle, which installs updates, to 2.11.1.
 

@@ -530,9 +530,9 @@ private struct DetailsGrid: View {
             }
             if showsAir, let air = report.air, let reading = Self.airReading(air) {
                 let detail = air.pm25.map { "PM2.5 \(Int($0.rounded())) µg/m³" } ?? air.mainPollutant.map(Self.mostly)
-                // The name goes under the number, where the longest, "Unhealthy for sensitive groups", just fits by itself.
+                // The name goes under the number: "Unhealthy for sensitive groups" just fits there, with nothing beside it.
                 Tile(title: "Air quality", symbol: "aqi.medium", value: reading.index.map(String.init) ?? reading.name,
-                     note: reading.index == nil ? detail : reading.name.count > 15 ? reading.name : [reading.name, detail].compactMap { $0 }.joined(separator: "  ·  ")) {
+                     note: reading.index == nil ? detail : reading.name.count > 9 ? reading.name : [reading.name, detail].compactMap { $0 }.joined(separator: "  ·  ")) {
                     LevelBar(fraction: min(Double(reading.level) / 5 + 0.08, 1), colors: [.green, .yellow, .orange, .red, .purple, Color(red: 0.5, green: 0, blue: 0.13)])
                 }
             }
@@ -576,7 +576,7 @@ struct Tile<Accessory: View>: View {
                 accessory()
             }
             if let note, !note.isEmpty {
-                Text(note).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(note).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.75)
             }
         }
         .padding(.horizontal, 10)

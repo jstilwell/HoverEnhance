@@ -173,10 +173,17 @@ final class PreviewController {
     /// Runs `load`, with a spinner in place of the preview if nothing has appeared after `delay`.
     private func withLoadingIndicator(after delay: Duration?, for target: Target, _ load: () async -> Bool) async -> Bool {
         guard let delay else { return await load() }
-        let indicator = Task { [weak self] in
-            try? await Task.sleep(for: delay)
-            guard !Task.isCancelled, let self, self.target == target, showing == nil else { return }
+        return await Self.withIndicator(after: delay, show: { [weak self] in
+            guard let self, self.target == target, showing == nil else { return }
             panel.showLoading(anchor: target.anchor, item: target.item)
+        }, load)
+    }
+
+    /// Runs `load`, calling `show` once if it's still going after `delay`.
+    static func withIndicator(after delay: Duration, show: @escaping @MainActor () -> Void, _ load: () async -> Bool) async -> Bool {
+        let indicator = Task {
+            try? await Task.sleep(for: delay)
+            if !Task.isCancelled { show() }
         }
         // Cancelled when `load` returns, or one with nothing to show would leave a spinner up after it, and
         // with the hover too: some loads finish their slow part regardless.
@@ -308,7 +315,6 @@ final class PreviewController {
         guard let showing, let target, Self.actions(for: showing).contains(action) else { return false }
         if isRepeat { return true }
         let page = target.page
-        let settings = AppSettings.shared
         switch (action, showing) {
         case (.copy, .image):
             guard let image = shownImage else { return false }
@@ -327,13 +333,14 @@ final class PreviewController {
                 let type = PreviewActions.imageType(of: data)
                 if action == .saveAs {
                     chooseFile(for: image.url, type: type) { file in
-                        if PreviewActions.save(data, from: image.url, page: page, type: type, to: .file(file)) == nil {
-                            HUD.toast.flash("Couldn't save \(file.lastPathComponent)")
+                        Task {
+                            let saved = await Task.detached { PreviewActions.save(data, from: image.url, page: page, type: type, to: .file(file)) }.value
+                            if saved == nil { HUD.toast.flash("Couldn't save \(file.lastPathComponent)") }
                         }
                     }
                 } else {
-                    let folder = settings.saveFolderInUse
-                    let saved = PreviewActions.save(data, from: image.url, page: page, type: type, to: .folder(folder))
+                    let folder = await Self.saveFolder()
+                    let saved = await Task.detached { PreviewActions.save(data, from: image.url, page: page, type: type, to: .folder(folder)) }.value
                     say(saved == nil ? "Couldn't save" : "Saved to \(Self.name(of: folder))", on: target)
                 }
             }
@@ -354,10 +361,10 @@ final class PreviewController {
                     }
                 }
             } else {
-                let folder = settings.saveFolderInUse
                 panel.flash("Saving…")
                 // The download goes on if the preview closes; Downloads in the Dock bounces when it's done there.
                 Task {
+                    let folder = await Self.saveFolder()
                     let saved = await PreviewActions.save(video: url, page: page, to: .folder(folder))
                     say(saved == nil ? "Couldn't save" : "Saved to \(Self.name(of: folder))", on: target)
                 }
@@ -377,10 +384,17 @@ final class PreviewController {
         return true
     }
 
+    /// Where Save puts files. Looked for, like saving itself, off the main thread: a folder on a server or a
+    /// sleeping disk can take a while, and the whole app would wait.
+    private static func saveFolder() async -> URL {
+        let chosen = AppSettings.shared.saveFolder
+        return await Task.detached { PreviewActions.folder(chosen) }.value
+    }
+
     /// A card that refits the panel whenever its content changes size. SwiftUI is in the middle of layout
     /// when it says so, so the refit waits until that's done.
     private func refittingCard<Content: View>(_ content: Content) -> CardHostingView<Content> {
-        let view = CardHostingView(rootView: content)
+        let view = CardHostingView(content)
         view.onSizeChange = { [weak self, weak view] in
             Task { @MainActor in if let self, let view { self.panel.refit(view) } }
         }
@@ -469,7 +483,13 @@ final class PreviewController {
         // Move the index now so quick scrolls add up, even before the item arrives.
         index = next
         task?.cancel()
-        task = Task { await display(next) }
+        let position = "\(next + 1)/\(media.items.count)", stepped = target
+        // The item before stays up meanwhile, so one that's slow or doesn't come would look like a scroll that did nothing.
+        func say(_ text: String) { if target == stepped, index == next { panel.flash(text) } }
+        task = Task {
+            let shown = await Self.withIndicator(after: .milliseconds(300), show: { say(position) }) { await display(next) }
+            if !shown, !Task.isCancelled { say("Couldn't load \(position)") }
+        }
     }
 
     /// Shows the item at `position`, once it has loaded. Returns whether it did. `allowingLarge` loads an
@@ -501,7 +521,7 @@ final class PreviewController {
                 shownImage = image
                 log.infoPrivateInRelease("preview \(position + 1)/\(media.items.count): \(image.url.absoluteString)")
             case .tooLarge(let url, let bytes):
-                let card = NSHostingView(rootView: TooLargeCardView(url: url, bytes: bytes, limit: settings.largestImageBytes) { [weak self] in
+                let card = CardHostingView(TooLargeCardView(url: url, bytes: bytes, limit: settings.largestImageBytes) { [weak self] in
                     await self?.loadAnyway(position) ?? false
                 })
                 playback.stop()
@@ -565,19 +585,19 @@ final class PreviewController {
             log.info("preview: network")
 
         case .channel(let channel, let video):
-            let card = NSHostingView(rootView: CreatorCardView(channel: channel, video: video))
+            let card = CardHostingView(CreatorCardView(channel: channel, video: video))
             playback.stop()
             panel.show(card, counter: counter, anchor: requested.anchor)
             log.infoPrivateInRelease("preview: creator card for \(channel.title)")
 
         case .article(let article):
-            let card = NSHostingView(rootView: WikipediaCardView(article: article))
+            let card = CardHostingView(WikipediaCardView(article: article))
             playback.stop()
             panel.show(card, counter: counter, anchor: requested.anchor)
             log.infoPrivateInRelease("preview: article card for \(article.url.absoluteString)")
 
         case .github(let github):
-            let card = NSHostingView(rootView: GitHubCardView(card: github))
+            let card = CardHostingView(GitHubCardView(card: github))
             playback.stop()
             panel.show(card, counter: counter, anchor: requested.anchor)
             log.infoPrivateInRelease("preview: GitHub card for \(github.url.absoluteString)")
