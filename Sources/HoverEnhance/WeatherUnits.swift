@@ -93,7 +93,7 @@ struct WeatherUnits: Codable, Equatable, Sendable {
     /// "0.12 in" or "3 mm", from millimeters; small amounts keep a decimal.
     func precipitation(_ millimeters: Double) -> String {
         switch precipitation {
-        case .inches: String(format: "%.2f in", millimeters / 25.4)
+        case .inches: millimeters > 0 && millimeters / 25.4 < 0.005 ? "<0.01 in" : String(format: "%.2f in", millimeters / 25.4)
         case .millimeters: millimeters < 10 ? String(format: "%.1f mm", millimeters) : "\(Int(millimeters.rounded())) mm"
         }
     }
@@ -149,6 +149,9 @@ enum WeatherWords {
         default: ("Extremely poor", 5)
         }
     }
+
+    /// "29%".
+    static func percent(_ value: Double) -> String { "\(Int(value.rounded()))%" }
 
     /// "11h 29m".
     static func duration(_ seconds: TimeInterval) -> String {

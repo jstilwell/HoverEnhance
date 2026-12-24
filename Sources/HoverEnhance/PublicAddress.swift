@@ -62,21 +62,28 @@ final class PublicAddressService {
     /// The answer, and the network it was for: a new router or Wi-Fi network means a new address.
     private var kept: (address: PublicAddress, network: String)?
     private var inFlight: (network: String, task: Task<PublicAddress?, Never>)?
+    private let fetch: @MainActor () async -> PublicAddress?
 
+    init(fetch: @escaping @MainActor () async -> PublicAddress? = { await PublicAddressService.fetch() }) {
+        self.fetch = fetch
+    }
 
     func kept(for network: String) -> PublicAddress? {
         guard let kept, kept.network == network, Date().timeIntervalSince(kept.address.fetched) < Self.lifetime else { return nil }
         return kept.address
     }
 
-    func lookUp(for network: String) async -> PublicAddress? {
+    /// Through a VPN it's always asked for again: the VPN's server, and so the address, can change with
+    /// nothing on this Mac to show it.
+    func lookUp(for network: String, throughVPN: Bool) async -> PublicAddress? {
         if let address = kept(for: network) { return address }
         if let inFlight, inFlight.network == network { return await inFlight.task.value }
-        let task = Task { await Self.fetch() }
+        let fetch = fetch
+        let task = Task { await fetch() }
         inFlight = (network, task)
         let address = await task.value
         if inFlight?.network == network { inFlight = nil }
-        if let address { kept = (address, network) }
+        if let address, !throughVPN { kept = (address, network) }
         return address
     }
 

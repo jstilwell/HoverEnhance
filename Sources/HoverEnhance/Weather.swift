@@ -98,9 +98,12 @@ struct WeatherReport: Sendable, Equatable {
     }
 
     struct AirQuality: Sendable, Equatable {
-        /// The US EPA's index for these concentrations, from its breakpoints for particles (PM2.5 as revised
-        /// in 2024): for providers that give the amounts but not the index.
-        static func usIndex(pm25: Double?, pm10: Double?) -> Int? {
+        /// The US EPA's index for these concentrations, in micrograms per cubic meter, from its breakpoints
+        /// for particles (PM2.5 as revised in 2024) and ozone: for providers that give the amounts but not
+        /// the index.
+        /// shortcut: takes the reading now for the 8 to 24 hours the EPA averages, so it can run high at a
+        /// day's peak; use averages if a provider starts to give them.
+        static func usIndex(pm25: Double?, pm10: Double?, ozone: Double? = nil) -> Int? {
             func index(_ value: Double?, _ breakpoints: [(Double, Double, Int, Int)]) -> Int? {
                 guard let value, value >= 0 else { return nil }
                 for (low, high, indexLow, indexHigh) in breakpoints where value <= high {
@@ -112,7 +115,10 @@ struct WeatherReport: Sendable, Equatable {
                                                                          (55.5, 125.4, 151, 200), (125.5, 225.4, 201, 300), (225.5, 325.4, 301, 500)])
             let coarse = index(pm10.map { $0.rounded(.down) }, [(0, 54, 0, 50), (55, 154, 51, 100), (155, 254, 101, 150), (255, 354, 151, 200),
                                                                 (355, 424, 201, 300), (425, 604, 301, 500)])
-            return [fine, coarse].compactMap { $0 }.max()
+            // In parts per billion, 1.962 micrograms each at 25°C.
+            let gas = index(ozone.map { ($0 / 1.962).rounded(.down) }, [(0, 54, 0, 50), (55, 70, 51, 100), (71, 85, 101, 150), (86, 105, 151, 200),
+                                                                        (106, 200, 201, 300), (201, 604, 301, 500)])
+            return [fine, coarse, gas].compactMap { $0 }.max()
         }
 
         /// The US EPA's index, 0–500.
@@ -177,8 +183,8 @@ struct WeatherReport: Sendable, Equatable {
     func pressureTrend(from now: Date = Date()) -> PressureTrend? {
         if let tendency = current.pressureTendency { return tendency }
         // Forecast against forecast: a station's reading can differ from the model by a hectopascal or so.
-        guard let first = upcomingHours(1, from: now).first?.pressure ?? current.pressure,
-              let later = hourly.first(where: { $0.time >= now.addingTimeInterval(3 * 3600 - stepLength / 2) })?.pressure else { return nil }
+        guard let start = upcomingHours(1, from: now).first, let first = start.pressure ?? current.pressure,
+              let later = hourly.first(where: { $0.time >= start.time.addingTimeInterval(3 * 3600) })?.pressure else { return nil }
         let change = later - first
         return abs(change) < 1 ? .steady : change > 0 ? .rising : .falling
     }
@@ -194,19 +200,22 @@ struct WeatherReport: Sendable, Equatable {
         // Each entry covers its step, a minute or a quarter hour, from its time: the one under way counts.
         let step = minutely.count >= 2 ? minutely[1].time.timeIntervalSince(minutely[0].time) : 60
         let minutes = minutely.filter { $0.time.addingTimeInterval(step) > now && $0.time < now.addingTimeInterval(3600) }
-        if !minutes.isEmpty {
-            // A tenth of a millimeter an hour is the least anyone notices.
-            if let start = minutes.first(where: { $0.intensity >= 0.1 }) {
-                if start.time <= now {
-                    let end = minutes.drop { $0.intensity >= 0.1 }.first { $0.intensity < 0.1 }
-                    return .now(until: end?.time)
-                }
-                return .starting(start.time)
-            }
+        // A forecast kept a while has fewer minutes left, too few to say how the whole hour goes.
+        let coversHour = minutes.last.map { $0.time.addingTimeInterval(step) >= now.addingTimeInterval(45 * 60) } ?? false
+        // A tenth of a millimeter an hour is the least anyone notices.
+        if let start = minutes.first(where: { $0.intensity >= 0.1 }) {
+            if start.time > now { return .starting(start.time) }
+            let end = minutes.drop { $0.intensity >= 0.1 }.first { $0.intensity < 0.1 }
+            if end != nil || coversHour { return .now(until: end?.time) }
+        } else if coversHour {
             return .dry
         }
-        guard let chance = upcomingHours(1, from: now).first?.precipitationChance else { return nil }
-        return .chance(chance)
+        // A 3-hour step's chance is for the hours up to its time.
+        if stepLength > 3600 {
+            guard let next = hourly.first(where: { $0.time > now }), let chance = next.precipitationChance else { return nil }
+            return .chance(chance, by: next.time)
+        }
+        return upcomingHours(1, from: now).first?.precipitationChance.map { .chance($0) }
     }
 
     enum NextHour: Sendable, Equatable {
@@ -215,8 +224,8 @@ struct WeatherReport: Sendable, Equatable {
         case starting(Date)
         /// Nothing falling all hour.
         case dry
-        /// Only the hour's chance is known, in percent.
-        case chance(Double)
+        /// Only a chance is known, in percent: this hour's, or the one up to a time.
+        case chance(Double, by: Date? = nil)
     }
 }
 

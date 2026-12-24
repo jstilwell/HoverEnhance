@@ -206,6 +206,9 @@ private struct TrafficChart: View {
         .frame(height: 64)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Traffic over the last minute")
+        .accessibilityValue(samples.last.map {
+            "Now \(NetworkWords.rate(bytesPerSecond: $0.received)) down, \(NetworkWords.rate(bytesPerSecond: $0.sent)) up"
+        } ?? "Measuring")
     }
 }
 

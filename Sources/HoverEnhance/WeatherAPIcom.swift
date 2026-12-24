@@ -53,17 +53,22 @@ struct WeatherAPIcom: WeatherSource {
             func sun(_ key: String) -> Date? {
                 (astro?[key] as? String).flatMap { timeFormatter(timeZone).date(from: "\(dateText) \($0)") }
             }
+            let sunrise = sun("sunrise")
+            // In a far north summer it can set after midnight, a time given without its day.
+            let sunset = sun("sunset").flatMap { set in
+                sunrise.map { set < $0 } == true ? calendar.date(byAdding: .day, value: 1, to: set) : set
+            }
             return WeatherReport.Day(
                 date: calendar.startOfDay(for: date), condition: condition(JSON.int((day["condition"] as? [String: Any])?["code"])), high: high, low: low,
                 precipitationChance: [JSON.double(day["daily_chance_of_rain"]), JSON.double(day["daily_chance_of_snow"])].compactMap { $0 }.max(),
-                precipitation: JSON.double(day["totalprecip_mm"]), sunrise: sun("sunrise"), sunset: sun("sunset"),
+                precipitation: JSON.double(day["totalprecip_mm"]), sunrise: sunrise, sunset: sunset,
                 uvIndexMax: JSON.double(day["uv"]))
         }
 
         if let air = now["air_quality"] as? [String: Any] {
             let pm25 = JSON.double(air["pm2_5"]), pm10 = JSON.double(air["pm10"])
             // Its `us-epa-index` is the category (1 to 6), not the index; the index comes from the amounts.
-            report.air = .init(usIndex: WeatherReport.AirQuality.usIndex(pm25: pm25, pm10: pm10), pm25: pm25)
+            report.air = .init(usIndex: WeatherReport.AirQuality.usIndex(pm25: pm25, pm10: pm10, ozone: JSON.double(air["o3"])), pm25: pm25)
         }
 
         report.alerts = (((json["alerts"] as? [String: Any])?["alert"] as? [[String: Any]]) ?? []).compactMap { alert -> WeatherAlert? in
@@ -81,6 +86,8 @@ struct WeatherAPIcom: WeatherSource {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = timeZone
         formatter.dateFormat = "yyyy-MM-dd"
+        // Where clocks go forward at midnight, that day starts at 1 AM: midnight itself wouldn't parse.
+        formatter.isLenient = true
         return formatter
     }
 

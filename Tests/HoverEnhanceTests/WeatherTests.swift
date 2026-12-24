@@ -100,7 +100,9 @@ struct OpenWeatherMapTests {
                                                air: nil, timeZone: rome, fetched: Date())
         let today = Calendar.gregorian(in: rome).startOfDay(for: Date(timeIntervalSince1970: 1_661_990_400))
         // The fixture's earlier days are still in it; a real forecast starts at today.
-        #expect(report.daily.first { $0.date == today }?.sunrise != nil)
+        let left = try #require(report.daily.first { $0.date == today })
+        #expect(left.sunrise != nil)
+        #expect(left.precipitation == nil, "no step says how much, which isn't none")
     }
 
     @Test func conditionCodesBecomeConditions() {
@@ -133,6 +135,25 @@ struct WeatherAPIcomTests {
         #expect(report.air?.usIndex == 46)
         // Wind comes in km/h and is kept in m/s.
         #expect(report.current.windSpeed.map { $0 < 30 } == true)
+    }
+
+    @Test func daysAreKeptWhereClocksChangeAtMidnightAndTheSunSetsAfterIt() throws {
+        var json = try #require(try JSONSerialization.jsonObject(with: try fixture("weatherapi-forecast")) as? [String: Any])
+        var location = try #require(json["location"] as? [String: Any])
+        // In Cuba, 8 March 2026 starts at 1 AM.
+        location["tz_id"] = "America/Havana"
+        json["location"] = location
+        var forecast = try #require(json["forecast"] as? [String: Any])
+        var days = try #require(forecast["forecastday"] as? [[String: Any]])
+        for (index, date) in ["2026-03-08", "2026-03-09", "2026-03-10"].enumerated() { days[index]["date"] = date }
+        days[1]["astro"] = ["sunrise": "03:10 AM", "sunset": "12:20 AM"]
+        forecast["forecastday"] = days
+        json["forecast"] = forecast
+        let report = try WeatherAPIcom.report(from: try JSONSerialization.data(withJSONObject: json), timeZone: .current, fetched: Date())
+        #expect(report.timeZone.identifier == "America/Havana")
+        try #require(report.daily.count == 3)
+        let sunrise = try #require(report.daily[1].sunrise), sunset = try #require(report.daily[1].sunset)
+        #expect(sunset.timeIntervalSince(sunrise) == 21 * 3600 + 10 * 60)
     }
 
     @Test func conditionCodesBecomeConditions() {
@@ -179,7 +200,7 @@ struct PirateWeatherTests {
         #expect(report.minutely.count == 61 && report.hourly.count == 48 && report.daily.count == 8)
         #expect(report.alerts.count == 1 && report.alerts[0].url != nil)
         // In SI units the index is Europe's.
-        #expect(report.air?.europeanIndex == 18)
+        #expect(report.air?.usIndex == 18)
         #expect(report.hourly.contains { $0.condition == .freezingRain })
     }
 
@@ -313,6 +334,12 @@ struct QuotaTests {
     @Test func aUsedUpQuotaIsntABadKey() {
         #expect(URLSessionWeatherHTTP.saysQuota(Data(#"{"error":{"code":2007,"message":"API key has exceeded calls per month quota."}}"#.utf8)))
         #expect(!URLSessionWeatherHTTP.saysQuota(Data(#"{"error":{"code":2006,"message":"API key is invalid."}}"#.utf8)))
+        // AccuWeather has said so as 503 and as 409.
+        let used = Data(#"{"Code":"ServiceUnavailable","Message":"The allowed number of requests has been exceeded."}"#.utf8)
+        for status in [401, 403, 409, 429, 503] { #expect(URLSessionWeatherHTTP.problem(status: status, saying: used) == .rateLimited, "\(status)") }
+        #expect(URLSessionWeatherHTTP.problem(status: 503, saying: Data("Service Unavailable".utf8)) == .unavailable(503))
+        #expect(URLSessionWeatherHTTP.problem(status: 401, saying: Data("Unauthorized".utf8)) == .badKey)
+        #expect(URLSessionWeatherHTTP.problem(status: 200, saying: used) == nil)
     }
 }
 
@@ -322,6 +349,9 @@ struct AirQualityIndexTests {
         #expect(WeatherReport.AirQuality.usIndex(pm25: 35.4, pm10: nil) == 100)
         #expect(WeatherReport.AirQuality.usIndex(pm25: 3, pm10: 160) == 103)
         #expect(WeatherReport.AirQuality.usIndex(pm25: nil, pm10: nil) == nil)
+        // On a hot day the air can be clear of particles and still bad to breathe: 80 parts per billion of ozone.
+        #expect(WeatherReport.AirQuality.usIndex(pm25: 5, pm10: 10, ozone: 157.5) == 133)
+        #expect(WeatherReport.AirQuality.usIndex(pm25: 35.4, pm10: nil, ozone: 40) == 100)
     }
 }
 
@@ -377,6 +407,20 @@ struct WeatherModelTests {
         var hourlyOnly = report([])
         hourlyOnly.hourly = [.init(time: now, condition: .rain, temperature: 10, precipitationChance: 70)]
         #expect(hourlyOnly.nextHourPrecipitation(from: now) == .chance(70))
+
+        // A forecast kept a while has only minutes left, which don't say how the hour goes.
+        var old = report([0, 0, 0, 0])
+        #expect(old.nextHourPrecipitation(from: now.addingTimeInterval(45 * 60)) == nil)
+        old.hourly = hourlyOnly.hourly
+        #expect(old.nextHourPrecipitation(from: now.addingTimeInterval(45 * 60)) == .chance(70))
+        #expect(report([2, 2, 2, 2]).nextHourPrecipitation(from: now.addingTimeInterval(45 * 60)) == nil)
+
+        // A 3-hour step's chance is for the three hours up to its time, not this hour.
+        var threeHourly = report([])
+        threeHourly.hourly = [(-1, 20.0), (2, 45), (5, 90)].map {
+            .init(time: now.addingTimeInterval($0.0 * 3600), condition: .rain, temperature: 10, precipitationChance: $0.1)
+        }
+        #expect(threeHourly.nextHourPrecipitation(from: now) == .chance(45, by: now.addingTimeInterval(2 * 3600)))
     }
 
     @Test func theNextDayIsTwentyFourHoursOfSteps() {
@@ -406,6 +450,9 @@ struct WeatherModelTests {
         report.current.pressure = 1013
         report.hourly = (0..<4).map { .init(time: now.addingTimeInterval(Double($0) * 3600), condition: .clear, temperature: 10, pressure: 1012) }
         #expect(report.pressureTrend(from: now) == .steady)
+        // With 3-hour steps, the next one can be hours off: it's compared with the one after, not itself.
+        report.hourly = (0..<4).map { .init(time: now.addingTimeInterval(Double($0) * 3 * 3600 + 2 * 3600), condition: .clear, temperature: 10, pressure: 1010 - 2 * Double($0)) }
+        #expect(report.pressureTrend(from: now) == .falling)
     }
 
     @Test func alertsThatHaveEndedArentShown() {
@@ -442,6 +489,9 @@ struct WeatherUnitsTests {
         #expect(us.wind(10) == "22 mph" && metric.wind(10) == "36 km/h")
         #expect(us.pressure(1013.25) == "29.92 inHg" && metric.pressure(1013.25) == "1013 hPa")
         #expect(us.precipitation(25.4) == "1.00 in" && metric.precipitation(2.34) == "2.3 mm")
+        #expect(us.precipitation(0.1) == "<0.01 in" && us.precipitation(0.2) == "0.01 in" && us.precipitation(0) == "0.00 in")
+        // 0.29 of a chance times 100 is a hair under 29.
+        #expect(WeatherWords.percent(0.29 * 100) == "29%" && WeatherWords.percent(56.6) == "57%")
         #expect(us.distance(16.09) == "10 mi" && metric.distance(4.25) == "4.2 km")
         #expect(us.change(-3.3) == "6° cooler" && metric.change(2.6) == "3° warmer" && metric.change(0.2) == "No change")
         #expect(WeatherWords.compass(315) == "NW" && WeatherWords.compass(359) == "N" && WeatherWords.compass(-90) == "W")
@@ -497,7 +547,17 @@ struct WeatherServiceTests {
         // One forecast, one air quality, one NWS lookup: the second report came from what was kept.
         #expect(http.requests.count == 3)
         #expect(http.requests.contains { $0.host() == "api.weather.gov" })
-        #expect(service.kept(.openMeteo, at: newYork) != nil)
+        #expect(service.kept(.openMeteo, at: newYork, alertsFromNWS: true) != nil)
+    }
+
+    @Test func turningOnUSAlertsLooksThemUpAtOnce() async {
+        let http = FixtureHTTP()
+        http.nwsAnswer = Data(#"{"features":[{"properties":{"event":"Flood Watch","severity":"Severe","ends":"2999-01-01T00:00:00Z"}}]}"#.utf8)
+        let service = WeatherService(http: http, currentLocation: { () async throws(WeatherError) in throw .noLocation }, key: { _ in nil })
+        _ = await service.report(.openMeteo, at: newYork, alertsFromNWS: false)
+        #expect(service.kept(.openMeteo, at: newYork, alertsFromNWS: true) == nil)
+        guard case .success(let report) = await service.report(.openMeteo, at: newYork, alertsFromNWS: true) else { Issue.record("no report"); return }
+        #expect(report.alerts.map(\.title) == ["Flood Watch"])
     }
 
     @Test func aProvidersNoIsTakenAsTheAnswerForAMinuteForTheSameKey() async {

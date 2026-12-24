@@ -141,7 +141,7 @@ final class NetworkPopupModel {
 
     private func lookUpPublicAddress() async {
         let key = networkKey
-        let address = await PublicAddressService.shared.lookUp(for: key)
+        let address = await PublicAddressService.shared.lookUp(for: key, throughVPN: snapshot.vpnInterface != nil)
         guard key == networkKey else { return }
         publicState = address.map { .found($0) } ?? .failed
     }

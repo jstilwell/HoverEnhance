@@ -74,7 +74,7 @@ struct OpenWeatherMap: WeatherSource {
 
         if let air, let entry = (try? JSON.object(air))?["list"] as? [[String: Any]], let components = entry.first?["components"] as? [String: Any] {
             let pm25 = JSON.double(components["pm2_5"]), pm10 = JSON.double(components["pm10"])
-            report.air = .init(usIndex: WeatherReport.AirQuality.usIndex(pm25: pm25, pm10: pm10), pm25: pm25)
+            report.air = .init(usIndex: WeatherReport.AirQuality.usIndex(pm25: pm25, pm10: pm10, ozone: JSON.double(components["o3"])), pm25: pm25)
         }
         return report
     }
@@ -90,11 +90,13 @@ struct OpenWeatherMap: WeatherSource {
             guard let entries = byDay[day], entries.count >= 3 || day == startOfToday else { return nil }
             let daytime = entries.filter(\.hour.isDay)
             let isToday = day == startOfToday
+            let amounts = entries.compactMap(\.hour.precipitation)
             return WeatherReport.Day(
                 date: day, condition: WeatherCondition.worst((daytime.isEmpty ? entries : daytime).map(\.hour.condition)),
                 high: entries.map(\.high).max() ?? 0, low: entries.map(\.low).min() ?? 0,
                 precipitationChance: entries.compactMap(\.hour.precipitationChance).max(),
-                precipitation: entries.compactMap(\.hour.precipitation).reduce(0, +),
+                // None known, as after today's last step, isn't none.
+                precipitation: amounts.isEmpty ? nil : amounts.reduce(0, +),
                 sunrise: isToday ? JSON.double(sun?["sunrise"]).map(Date.init(timeIntervalSince1970:)) : nil,
                 sunset: isToday ? JSON.double(sun?["sunset"]).map(Date.init(timeIntervalSince1970:)) : nil)
         }

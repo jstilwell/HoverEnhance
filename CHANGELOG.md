@@ -12,6 +12,8 @@ All notable changes to this project will be documented in this file.
 - Site lookups and requests to your YouTube account are no longer saved to disk, and what earlier versions saved is removed.
 - SVG drawings no longer enlarge: a tiny one could freeze the app for minutes.
 - With "Only links to known sites" on for other apps, a known site's link no longer falls back to an image from anywhere else.
+- The air quality index from OpenWeatherMap, WeatherAPI.com, and Pirate Weather now counts ozone, not only particles.
+- The network popup looks up the public address each time you're on a VPN, instead of showing the last server's for up to five minutes.
 - Updated Sparkle, which installs updates, to 2.11.1.
 
 ### Fixed
@@ -36,6 +38,15 @@ All notable changes to this project will be documented in this file.
 - A deleted GitHub issue or RedGIFs video shows nothing instead of "Couldn't load a preview".
 - A card that came back without its posters or other parts gets them on a later hover, instead of half an hour later.
 - Pictures in Wikipedia articles appear sooner.
+- The weather popup's air quality rating is no longer cut off.
+- With OpenWeatherMap, the pressure trend no longer always says "Steady", the chance of rain says which hours it's for, and today no longer says "None" for rain nobody forecast.
+- The weather popup no longer says there's no rain in the next hour when its forecast has only minutes left.
+- Turning on US weather alerts shows them right away, and so does a place whose name couldn't be looked up at first.
+- WeatherAPI.com forecasts no longer lose the day clocks change at midnight, or show negative daylight where the sun sets after it.
+- A used-up AccuWeather allowance says so, instead of saying the service is unavailable.
+- Trace amounts of rain say "<0.01 in" instead of "0.00 in".
+- The network popup shows the right connection for a VPN on an IPv6-only network.
+- VoiceOver reads the weather popup's rain chances and the network popup's speeds.
 - Signing out of YouTube while it's still being checked no longer brings the account's name back.
 - Clicking Subscribed twice in a row no longer cuts short the time to confirm.
 

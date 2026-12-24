@@ -8,7 +8,7 @@ struct PirateWeather: WeatherSource {
         // Everything but letters and digits encoded, so nothing pasted with the key can change the path.
         guard let path = key.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { return nil }
         return URLComponents.request("https://api.pirateweather.net/forecast/\(path)/\(coordinate.query)", [
-            "units": "si", "version": "2", "include": "airqualitydetails",
+            "units": "si", "version": "2", "include": "airqualitydetails", "aqiunits": "us",
         ])
     }
 
@@ -65,11 +65,7 @@ struct PirateWeather: WeatherSource {
                 sunset: JSON.double(day["sunsetTime"]).map(Date.init(timeIntervalSince1970:)),
                 uvIndexMax: JSON.double(day["uvIndex"]))
         }
-        // With SI units the index is Europe's 0–100 scale.
-        let pm25 = JSON.double(now["pm25"]), pm10 = JSON.double(now["pm10"])
-        if let index = JSON.int(now["airQualityIndex"]) {
-            report.air = .init(usIndex: WeatherReport.AirQuality.usIndex(pm25: pm25, pm10: pm10), europeanIndex: index, pm25: pm25)
-        }
+        if let index = JSON.int(now["airQualityIndex"]) { report.air = .init(usIndex: index, pm25: JSON.double(now["pm25"])) }
         report.alerts = ((json["alerts"] as? [[String: Any]]) ?? []).compactMap { alert -> WeatherAlert? in
             guard let title = alert["title"] as? String else { return nil }
             return WeatherAlert(title: title, severity: .init(alert["severity"] as? String),

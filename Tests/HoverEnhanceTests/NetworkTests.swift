@@ -44,6 +44,22 @@ struct NetworkWordsTests {
         #expect(NetworkWords.prefixLength(ofMask: "nonsense") == nil)
     }
 
+    @Test func theConnectionUnderAVPNIsFoundOnIPv6OnlyNetworksToo() {
+        func service(_ state: [String: [String: Any]]) -> (interface: String, router: String?)? {
+            NetworkReader.physicalService { key in
+                key == "Setup:/Network/Global/IPv4" ? ["ServiceOrder": ["vpn", "bridge", "wifi"]] : state[key.replacingOccurrences(of: "State:/Network/Service/", with: "")]
+            }
+        }
+        let vpn: [String: Any] = ["InterfaceName": "utun4", "Addresses": ["fd00::1"], "Router": "fd00::1"]
+        // An interface with only an address it gave itself has no router.
+        let bridge: [String: Any] = ["InterfaceName": "bridge0", "Addresses": ["fe80::1"]]
+        let wifi: [String: Any] = ["InterfaceName": "en0", "Addresses": ["2001:db8::2"], "Router": "fe80::ff"]
+        #expect(service(["vpn/IPv6": vpn, "bridge/IPv6": bridge, "wifi/IPv6": wifi])?.interface == "en0")
+        #expect(service(["vpn/IPv6": vpn, "bridge/IPv6": bridge, "wifi/IPv6": wifi])?.router == "fe80::ff")
+        #expect(service(["vpn/IPv4": vpn, "wifi/IPv6": wifi, "wifi/IPv4": ["InterfaceName": "en0", "Addresses": ["10.0.0.2"], "Router": "10.0.0.1"]])?.router == "10.0.0.1")
+        #expect(service(["vpn/IPv4": vpn]) == nil)
+    }
+
     @Test func tunnelsAreVPNs() {
         #expect(NetworkReader.isTunnel("utun4") && NetworkReader.isTunnel("ipsec0") && NetworkReader.isTunnel("ppp0"))
         #expect(!NetworkReader.isTunnel("en0"))
@@ -100,6 +116,18 @@ struct PublicAddressTests {
         #expect(address.latency == 18.4)
         #expect(PublicAddress.read(Data("{}".utf8), latency: nil, fetched: Date()) == nil)
         #expect(PublicAddress.read(Data("203.0.113.24".utf8), latency: nil, fetched: Date()) == nil, "plain text isn't JSON")
+    }
+
+    @MainActor @Test func aVPNsAddressIsAlwaysLookedUp() async {
+        // Its server can change with nothing on this Mac to show it, and an old address would say it's still in use.
+        var lookups = 0
+        let service = PublicAddressService { lookups += 1; return PublicAddress(ip: "192.0.2.\(lookups)", fetched: Date()) }
+        #expect(await service.lookUp(for: "home", throughVPN: false)?.ip == "192.0.2.1")
+        #expect(await service.lookUp(for: "home", throughVPN: false)?.ip == "192.0.2.1")
+        #expect(service.kept(for: "home")?.ip == "192.0.2.1")
+        #expect(await service.lookUp(for: "vpn", throughVPN: true)?.ip == "192.0.2.2")
+        #expect(await service.lookUp(for: "vpn", throughVPN: true)?.ip == "192.0.2.3")
+        #expect(service.kept(for: "vpn") == nil)
     }
 
     @Test func providerNamesLoseTheirSuffixButKeepTheirCase() {

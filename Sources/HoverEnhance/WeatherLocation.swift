@@ -86,7 +86,8 @@ final class CurrentLocation: NSObject, CLLocationManagerDelegate {
         let placemark = try? await CLGeocoder().reverseGeocodeLocation(CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)).first
         let place = WeatherPlace(name: placemark?.locality ?? placemark?.name ?? "Current location", coordinate: coordinate,
                                  timeZoneID: placemark?.timeZone?.identifier, countryCode: placemark?.isoCountryCode)
-        found = (place, Date())
+        // Without a country, US alerts aren't asked for: a lookup that failed isn't kept, so the next one tries again.
+        if placemark != nil { found = (place, Date()) }
         return place
     }
 
