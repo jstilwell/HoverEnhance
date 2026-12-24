@@ -151,7 +151,8 @@ struct MediaMetadata: Sendable, Equatable {
 
     /// "48 kHz stereo", "22.05 kHz mono", "48 kHz, 6 channels".
     static func audioDescription(sampleRate: Double, channels: Int) -> String? {
-        guard sampleRate > 0 else { return nil }
+        // A file can claim any rate, even an infinite one, which Int can't hold; real ones end well under this.
+        guard sampleRate > 0, sampleRate < 100_000_000 else { return nil }
         let kilohertz = sampleRate / 1000
         let rate = (kilohertz.rounded() == kilohertz ? String(Int(kilohertz)) : String(format: "%g", kilohertz)) + " kHz"
         return switch channels {

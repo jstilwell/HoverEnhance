@@ -154,6 +154,11 @@ struct GitRepositoryTests {
 
         #expect(GitRepository.read(repo) == GitRepository(head: .branch("main"), remote: "https://github.com/someone/project.git"))
 
+        // A repository on this Mac can't send the app to a server.
+        #expect(!GitRepository.mayFollow(URL(filePath: "/net/server/share/.git"), from: scratch.folder))
+        #expect(!GitRepository.mayFollow(URL(filePath: "/System/Volumes/Data/home/someone/.git"), from: scratch.folder))
+        #expect(GitRepository.mayFollow(scratch.folder.appending(path: "elsewhere"), from: scratch.folder))
+
         // A worktree's .git is a file pointing at the real one; its remote comes from the main repository.
         let worktree = scratch.folder.appending(path: "worktree", directoryHint: .isDirectory)
         try run(["worktree", "add", "-q", "-b", "side", worktree.path(percentEncoded: false)])

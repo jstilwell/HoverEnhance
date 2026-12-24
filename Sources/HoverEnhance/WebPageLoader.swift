@@ -11,9 +11,22 @@ final class WebPageLoader {
     private var generation = 0
 
     /// Only the page's text is wanted, so its pictures, video, and fonts aren't fetched: the page arrives
-    /// sooner, and the servers behind its ads' images never hear of it. Scripts stay, as the checks
-    /// these loads are for are scripts.
-    private static let textOnly = #"[{"trigger": {"url-filter": ".*", "resource-type": ["image", "media", "font"]}, "action": {"type": "block"}}]"#
+    /// sooner, and the servers behind its ads' images never hear of it. The checks these loads are for are
+    /// scripts, so the sites' own stay, and those of the services that run the checks (`scriptHosts`); other
+    /// scripts, for ads and tracking, don't load.
+    static let textOnly: String = {
+        let anyone = #"{"trigger": {"url-filter": ".*", "resource-type": ["script"], "load-type": ["third-party"]}, "action": {"type": "block"}}"#
+        let needed = scriptHosts.map { host in
+            let pattern = #"^https://([^/:]+\\.)?"# + host.replacingOccurrences(of: ".", with: #"\\."#) + "/"
+            return #"{"trigger": {"url-filter": "\#(pattern)", "resource-type": ["script"]}, "action": {"type": "ignore-previous-rules"}}"#
+        }
+        let heavy = #"{"trigger": {"url-filter": ".*", "resource-type": ["image", "media", "font"]}, "action": {"type": "block"}}"#
+        return "[" + ([anyone] + needed + [heavy]).joined(separator: ", ") + "]"
+    }()
+
+    /// Reddit's and Letterboxd's own script servers, and the bot checks' (Cloudflare's, and Google's reCAPTCHA).
+    private static let scriptHosts = ["reddit.com", "redditstatic.com", "letterboxd.com", "ltrbxd.com", "challenges.cloudflare.com",
+                                      "google.com", "gstatic.com", "recaptcha.net"]
     private var rules: WKContentRuleList?
     private var compiling: Task<Void, Never>?
 
@@ -48,6 +61,9 @@ final class WebPageLoader {
         // A view per load: a reused one would run `script` in the last page until the new one arrives.
         // Its cookies outlive it, in the shared website data store.
         let configuration = WKWebViewConfiguration()
+        // Neither is any use here, and both reach into the local network; see `EmbedPlayer`.
+        configuration.allowsAirPlayForMediaPlayback = false
+        configuration.userContentController.addUserScript(EmbedPlayer.disableWebRTC)
         if let rules = await textOnlyRules() { configuration.userContentController.add(rules) }
         guard !Task.isCancelled, generation == mine else { return nil }
         let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 1280, height: 900), configuration: configuration)
@@ -76,9 +92,15 @@ final class WebPageLoader {
         guard let host = url.host() else { return }
         let domain = host.split(separator: ".").suffix(2).joined(separator: ".")
         for cookie in await webView.configuration.websiteDataStore.httpCookieStore.allCookies()
-        where cookie.domain.hasSuffix(domain) {
+        where Self.isCookie(domain: cookie.domain, of: domain) {
             HTTPCookieStorage.shared.setCookie(cookie)
         }
+    }
+
+    /// Whether a cookie for `cookieDomain` (".reddit.com", "www.reddit.com") is `site`'s, not that of one
+    /// whose name only ends the same.
+    nonisolated static func isCookie(domain cookieDomain: String, of site: String) -> Bool {
+        cookieDomain == site || cookieDomain.hasSuffix("." + site)
     }
 
     private static func javaScriptString(_ string: String) -> String {

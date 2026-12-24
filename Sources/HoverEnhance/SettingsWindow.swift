@@ -84,10 +84,12 @@ enum Maintenance {
         ImageLoader.diskCache.removeAllCachedResponses()
     }
 
-    /// Cookies and storage from pages HoverEnhance loads, such as the cookie from Reddit's browser check.
+    /// Cookies and storage from pages HoverEnhance loads, such as the cookie from Reddit's browser check, and
+    /// the answers to site lookups that versions before 0.11.4 left in the shared cache.
     @MainActor
     static func clearWebsiteData() async {
         HTTPCookieStorage.shared.removeCookies(since: .distantPast)
+        URLCache.shared.removeAllCachedResponses()
         await WebPageLoader.clearWebsiteData()
     }
 }

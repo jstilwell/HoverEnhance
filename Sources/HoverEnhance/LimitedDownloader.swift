@@ -48,6 +48,8 @@ final class LimitedDownloader: NSObject, URLSessionDataDelegate, @unchecked Send
             await withCheckedContinuation { continuation in
                 downloads.withLock { $0[task.taskIdentifier] = Download(limit: limit, continuation: continuation) }
                 task.resume()
+                // Cancelled before it was in the list, it may have finished with no one there to answer.
+                if Task.isCancelled { finish(task) { _ in .failed } }
             }
         } onCancel: {
             task.cancel()

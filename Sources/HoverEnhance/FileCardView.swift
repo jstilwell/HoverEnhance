@@ -127,15 +127,15 @@ private struct DetailValue: View {
     private var text: some View {
         switch row.value {
         case .text(let string):
-            Text(string).lineLimit(1).truncationMode(.middle)
+            Text(string.showingHiddenCharacters).lineLimit(1).truncationMode(.middle)
         case .link(let string, _):
-            Text(string).lineLimit(1).truncationMode(.middle).foregroundStyle(.link)
+            Text(string.showingHiddenCharacters).lineLimit(1).truncationMode(.middle).foregroundStyle(.link)
         case .tags(let tags):
             HStack(spacing: 8) {
                 ForEach(tags, id: \.name) { tag in
                     HStack(spacing: 4) {
                         Circle().fill(Self.color(of: tag)).frame(width: 9, height: 9)
-                        Text(tag.name)
+                        Text(tag.name.showingHiddenCharacters)
                     }
                 }
             }
@@ -218,7 +218,7 @@ private struct UserRow: View {
                 Image(nsImage: icon).resizable().frame(width: 22, height: 22)
             }
             VStack(alignment: .leading, spacing: 0) {
-                Text(user.name).lineLimit(1)
+                Text(user.name.showingHiddenCharacters).lineLimit(1)
                 Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 8)

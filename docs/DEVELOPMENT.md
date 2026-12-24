@@ -65,7 +65,8 @@ app).
   they declare they open, and `OtherAppsPolicy` decides what may load outside browsers.
 - `PreviewController` shows items in `PreviewPanel`: images via `ImageLoader` (downloaded through
   `LimitedDownloader`, which stops at the size limit, sized up before decoding by
-  `ImageDecoder.Picture`, and downsampled off the main thread), videos
+  `ImageDecoder.Picture`, and downsampled off the main thread and the loader's actor, so a huge one
+  holds up no other), videos
   via `VideoPlayback` (AVPlayer). A spinner stands in for a preview that takes a moment. A small
   click-through notch sits under the cursor and joins it to the preview (`PreviewGeometry`); moving
   off the notch any way but onto the preview ends the hover at once. Clicking, Esc, and switching
@@ -153,11 +154,12 @@ app).
   IMDb, a name that's no member's) is nothing to show, not a failure. Likes are behind the check
   too, and get no card. With cards off, links to them preview as before. The unit tests read
   trimmed pages; `make live` asks the real site, to notice when its pages change.
-- A second `EventTap`, for key presses, is on only while a preview shows an image, a
-  video from the web, or a card, and looks only for the copy, save, and save-as shortcuts in Settings
-  (⌘C, ⌘S, ⇧⌘S to start; `Shortcut.matches` goes by the character a letter key types, so they follow
-  the keyboard layout), which it swallows so the app underneath doesn't copy or save too; every other
-  key passes untouched. Images and videos from the web also get `PreviewActionBarView`, in a panel of
+- A second `EventTap`, for key presses, is on only while a preview is up, and looks only for Esc by
+  itself and, for an image, a video from the web, or a card, the copy, save, and save-as shortcuts in
+  Settings (⌘C, ⌘S, ⇧⌘S to start; `Shortcut.matches` goes by the character a letter key types, so they
+  follow the keyboard layout). It swallows them, so Esc doesn't also leave full screen, nor the app
+  underneath copy or save too; every other key passes untouched, as does Esc while a menu bar item's
+  menu may be open. Images and videos from the web also get `PreviewActionBarView`, in a panel of
   its own under the preview (`PreviewGeometry.actionBarFrame`; above it, or inside its top, when
   there's no room), shown while the cursor is on the preview, whose space and the gap to it count as
   the preview. `PreviewActions` copies an image as it was downloaded
@@ -185,7 +187,8 @@ app).
   gives AVPlayer.
 - Reddit answers scripted requests with a JavaScript check; `WebPageLoader` passes it in an
   offscreen WebKit view and shares the cookie with URLSession. The view loads no images, media, or
-  fonts (a content rule list): only the page's text is read.
+  fonts, and other sites' scripts only from the hosts the checks need (a content rule list): only the
+  page's text is read. AirPlay and WebRTC are off in it, as in players.
 - Chromium browsers and Electron apps only expose web content to accessibility on request, so the
   inspector sets `AXEnhancedUserInterface` (Chromium) or `AXManualAccessibility` (Electron) on them
   the first time it sees them, if previews could appear there (not excluded; Electron apps only with

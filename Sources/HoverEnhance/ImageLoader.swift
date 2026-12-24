@@ -112,7 +112,11 @@ actor ImageLoader {
                 }
                 return .failed
             }
-            return ImageDecoder.decode(data, from: url, maxPixelSize: maxPixelSize).map(Outcome.loaded) ?? .failed
+            // The cursor may have moved on while it downloaded; the disk cache has it for next time.
+            guard !Task.isCancelled else { return .failed }
+            // Off the actor: a huge image takes a while, and every other preview would wait for it.
+            let image = await Task.detached { ImageDecoder.decode(data, from: url, maxPixelSize: maxPixelSize) }.value
+            return image.map(Outcome.loaded) ?? .failed
         case .tooLarge(let bytes):
             return .tooLarge(url, bytes: bytes)
         case .failed:

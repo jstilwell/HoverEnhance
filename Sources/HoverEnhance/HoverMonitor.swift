@@ -157,6 +157,8 @@ final class HoverMonitor {
             stopLookingAgain()
             onKeyDown?(event.keyCode)
         default:
+            // A click just before the cursor has rested long enough is on purpose too: no preview after it.
+            dwellTimer?.invalidate()
             stopLookingAgain()
             onClick?(event.cgEvent?.location ?? CGEvent(source: nil)?.location)
         }
@@ -165,7 +167,7 @@ final class HoverMonitor {
 
     /// A click or key press may change the page under a still cursor (a site's own viewer opening, say)
     /// on purpose: no second looks then. Results already on their way are dropped too.
-    private func stopLookingAgain() {
+    func stopLookingAgain() {
         generation += 1
     }
 

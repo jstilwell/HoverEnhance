@@ -73,6 +73,9 @@ struct MediaMetadataTests {
         #expect(MediaMetadata.genre("(13)Pop") == "Pop")
         #expect(MediaMetadata.genre("Jazz") == "Jazz")
         #expect(MediaMetadata.audioDescription(sampleRate: 44100, channels: 6) == "44.1 kHz, 6 channels")
+        #expect(MediaMetadata.audioDescription(sampleRate: .infinity, channels: 2) == nil)
+        #expect(MediaMetadata.audioDescription(sampleRate: 1e300, channels: 2) == nil)
+        #expect(MediaMetadata.audioDescription(sampleRate: .nan, channels: 2) == nil)
     }
 }
 

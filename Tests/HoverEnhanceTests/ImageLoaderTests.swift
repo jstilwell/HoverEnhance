@@ -211,6 +211,18 @@ struct ImageSizeLimitTests {
         #expect(size == nil)
     }
 
+    /// Cancelled before it starts, a download still answers rather than leaving its caller waiting.
+    @Test(.timeLimit(.minutes(1))) func aDownloadCancelledBeforeItStartsStillAnswers() async {
+        for _ in 0..<50 {
+            let task = Task { [downloader] in
+                while !Task.isCancelled { await Task.yield() }
+                return await downloader.data(for: URLRequest(url: StubImageServer.url(size: 1_000)), limit: nil)
+            }
+            task.cancel()
+            guard case .failed = await task.value else { Issue.record("expected failed"); return }
+        }
+    }
+
     @Test func aMissingCandidateIsntAskedForAgainRightAway() async {
         let loader = ImageLoader(configuration: StubImageServer.configuration())
         let missing = URL(string: "https://stub.test/maxres-\(UUID().uuidString).png?size=100&status=404")!
