@@ -100,10 +100,11 @@ final class PreviewController {
             noPreview(because: "previews are off here")
             return
         }
-        guard let source = MediaResolver.source(for: info, cards: settings.filter.cards), settings.filter.allows(source) else {
+        guard let found = MediaResolver.source(for: info, cards: settings.filter.cards), settings.filter.allows(found) else {
             noPreview(because: "nothing to preview")
             return
         }
+        let source = settings.otherApps.limited(found, in: info.appKind)
         let keyHeld = NSEvent.modifierFlags.contains(settings.activationKey.flag)
         guard settings.otherApps.allows(source, in: info.appKind, keyHeld: keyHeld) else {
             noPreview(because: "not previewed outside browsers")
@@ -410,17 +411,20 @@ final class PreviewController {
     /// panel brings HoverEnhance forward, which ends the preview, and the app that was in front comes
     /// back once it's done.
     private func chooseFile(for url: URL, type: UTType?, then save: @escaping @MainActor (URL) -> Void) {
-        let previous = NSWorkspace.shared.frontmostApplication
-        let savePanel = NSSavePanel()
-        savePanel.nameFieldStringValue = PreviewActions.fileName(for: url, type: type)
-        savePanel.directoryURL = AppSettings.shared.saveFolderInUse
-        savePanel.canCreateDirectories = true
-        if let type { savePanel.allowedContentTypes = [type] }
-        NSApp.activate()
-        savePanel.begin { response in
-            MainActor.assumeIsolated {
-                if response == .OK, let file = savePanel.url { save(file) }
-                previous?.activate()
+        Task {
+            let folder = await Self.saveFolder()
+            let previous = NSWorkspace.shared.frontmostApplication
+            let savePanel = NSSavePanel()
+            savePanel.nameFieldStringValue = PreviewActions.fileName(for: url, type: type)
+            savePanel.directoryURL = folder
+            savePanel.canCreateDirectories = true
+            if let type { savePanel.allowedContentTypes = [type] }
+            NSApp.activate()
+            savePanel.begin { response in
+                MainActor.assumeIsolated {
+                    if response == .OK, let file = savePanel.url { save(file) }
+                    previous?.activate()
+                }
             }
         }
     }

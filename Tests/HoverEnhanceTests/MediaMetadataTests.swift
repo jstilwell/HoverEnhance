@@ -72,8 +72,8 @@ struct MediaMetadataTests {
         let folder = FileManager.default.temporaryDirectory.appending(path: "HoverEnhanceTests-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        func readsTags(_ contents: Data) throws -> Bool {
-            let file = folder.appending(path: UUID().uuidString)
+        func readsTags(_ contents: Data, extension: String = "mp3") throws -> Bool {
+            let file = folder.appending(path: "\(UUID().uuidString).\(`extension`)")
             try contents.write(to: file)
             return MediaMetadata.readsTags(of: file)
         }
@@ -89,6 +89,10 @@ struct MediaMetadataTests {
         #expect(try readsTags(tag(40) + tag(2_000)))
         // Not in a container with tags of its own, where those letters are only chance.
         #expect(try readsTags(Data([0, 0, 0, 24]) + Data("ftypM4A ".utf8) + sound + huge))
+        // An older movie doesn't start with its type, and only an MP3 or AAC file's name gets such a tag read.
+        let old = Data([0, 0, 0, 8]) + Data("wide".utf8) + sound + huge
+        #expect(try readsTags(old, extension: "MOV"))
+        #expect(try !readsTags(old))
         // The large kinds of WAV keep their sizes elsewhere, so they aren't read.
         for form in ["RF64", "BW64"] { #expect(try !readsTags(Data(form.utf8) + sound), "\(form)") }
         // In an AIFF or WAV the tag is in a chunk of its own, after others.

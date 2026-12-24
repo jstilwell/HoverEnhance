@@ -141,6 +141,8 @@ struct FileDetailsTests {
         }
         #expect(!FileDetails.mayFollow(URL(filePath: "/net/server/share/.git"), from: folder))
         #expect(!FileDetails.mayFollow(URL(filePath: "/System/Volumes/Data/home/someone/.git"), from: folder))
+        // Letters the disk takes for the same ones.
+        #expect(!FileDetails.mayFollow(URL(filePath: "/\u{17F}ystem/Volumes/Data/home/someone/.git"), from: folder))
         // Prefixes macOS takes off a path before following it.
         #expect(!FileDetails.mayFollow(URL(filePath: "/.nofollow/net/server/share"), from: folder))
         #expect(!FileDetails.mayFollow(URL(filePath: "/.resolve/1/net/server/share"), from: folder))

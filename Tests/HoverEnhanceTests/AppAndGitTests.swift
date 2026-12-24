@@ -105,7 +105,7 @@ private final class Scratch {
             #expect(try scratch.run("/usr/bin/codesign", ["--force", "--sign", "-", bundle.path(percentEncoded: false)]) == 0)
             return bundle
         }
-        let stuck = try bundle("Stuck"), good = try bundle("Good")
+        let stuck = try bundle("Stuck"), good = try bundle("Good"), waiting = try bundle("Waiting")
         // Reading a named pipe waits for something to write to it.
         let seal = stuck.appending(path: "Contents/_CodeSignature/CodeResources").path(percentEncoded: false)
         try FileManager.default.removeItem(atPath: seal)
@@ -115,6 +115,9 @@ private final class Scratch {
             if writer >= 0 { close(writer) }
         }
         #expect(AppBundleInfo.FileSeals.check(stuck, timeout: 0.3) == nil)
+        // One already waiting behind it is checked too, the next time it's asked about.
+        #expect(AppBundleInfo.FileSeals.check(waiting, timeout: 0.3) == nil)
+        #expect(AppBundleInfo.FileSeals.check(waiting, timeout: 60, stuckAfter: 0.1) == .intact)
         #expect(AppBundleInfo.FileSeals.check(good, timeout: 60, stuckAfter: 0.1) == .intact)
     }
 
@@ -206,18 +209,31 @@ struct GitRepositoryTests {
     }
 
     @Test func linksInARepositoryArentFollowedToAServer() throws {
-        // No server to reach here, so the links lead to files that are there by a path the app doesn't take.
+        // No server to reach here, so the links lead where macOS can go and the app can't tell: folders nested,
+        // through more links, past the longest path there is.
         let scratch = try Scratch()
+        let name = String(repeating: "d", count: 195)
+        for (link, path) in [("one", "\(name)/\(name)/\(name)"), ("two", "one/\(name)/\(name)")] {
+            try FileManager.default.createDirectory(at: scratch.folder.appending(path: path), withIntermediateDirectories: true)
+            try FileManager.default.createSymbolicLink(atPath: scratch.folder.appending(path: link).path(percentEncoded: false), withDestinationPath: path)
+        }
+        // From the far end, since the whole is too long to remove at once.
+        defer { try? FileManager.default.removeItem(at: scratch.folder.appending(path: "one/\(name)")) }
         let repo = scratch.folder.appending(path: "repo", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: repo.appending(path: ".git"), withIntermediateDirectories: true)
-        try Data("ref: refs/heads/main\n".utf8).write(to: repo.appending(path: ".git/HEAD"))
-        let real = try #require(realpath(scratch.folder.path(percentEncoded: false), nil).map { pointer in defer { free(pointer) }; return String(cString: pointer) })
-        try Data("[remote \"origin\"]\n\turl = https://example.com/a.git\n".utf8).write(to: scratch.folder.appending(path: "config"))
-        try FileManager.default.createSymbolicLink(atPath: repo.appending(path: ".git/config").path(percentEncoded: false), withDestinationPath: "/.nofollow\(real)/config")
+        let away = scratch.folder.appending(path: "two/git", directoryHint: .isDirectory)
+        for git in [repo.appending(path: ".git"), away] {
+            try FileManager.default.createDirectory(at: git, withIntermediateDirectories: true)
+            try Data("ref: refs/heads/main\n".utf8).write(to: git.appending(path: "HEAD"))
+        }
+        let config = Data("[remote \"origin\"]\n\turl = https://example.com/a.git\n".utf8)
+        try config.write(to: away.appending(path: "config"))
+        let linkedConfig = repo.appending(path: ".git/config")
+        try FileManager.default.createSymbolicLink(atPath: linkedConfig.path(percentEncoded: false), withDestinationPath: "../../two/git/config")
+        #expect(try Data(contentsOf: linkedConfig) == config)
         #expect(GitRepository.read(repo) == GitRepository(head: .branch("main"), remote: nil))
         let linked = scratch.folder.appending(path: "linked", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: linked, withIntermediateDirectories: true)
-        try FileManager.default.createSymbolicLink(atPath: linked.appending(path: ".git").path(percentEncoded: false), withDestinationPath: "/.nofollow\(real)/repo/.git")
+        try FileManager.default.createSymbolicLink(atPath: linked.appending(path: ".git").path(percentEncoded: false), withDestinationPath: "../two/git")
         #expect(GitRepository.read(linked) == nil)
         // One that stays on this Mac is.
         let local = scratch.folder.appending(path: "local", directoryHint: .isDirectory)

@@ -64,6 +64,14 @@ struct OtherAppsPolicyTests {
         #expect(!policy.allows(.images([known, tracker]), in: .other, keyHeld: false))
         #expect(policy.allows(.images([known, URL(string: "https://preview.redd.it/gone.jpg")!]), in: .other, keyHeld: false))
 
+        // So those are left out where the first is on a known site, as in a chat app that shows pictures
+        // through a server of its own.
+        #expect(policy.limited(.images([known, tracker]), in: .other) == .images([known]))
+        #expect(policy.limited(.images([tracker, known]), in: .other) == .images([tracker, known]))
+        #expect(policy.limited(.images([known, tracker]), in: .browser) == .images([known, tracker]))
+        #expect(OtherAppsPolicy(enabled: true, knownSitesOnly: false).limited(.images([known, tracker]), in: .other) == .images([known, tracker]))
+        #expect(policy.limited(reddit, in: .other) == reddit)
+
         let open = OtherAppsPolicy(enabled: true, skipsEmail: false, knownSitesOnly: false, needsKey: false)
         #expect(open.allows(image, in: .email, keyHeld: false))
     }

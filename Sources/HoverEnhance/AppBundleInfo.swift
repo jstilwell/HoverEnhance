@@ -116,14 +116,16 @@ struct AppBundleInfo: Sendable, Equatable {
                 current.latest = key
                 current.known = current.known.filter { Date().timeIntervalSince($0.value.time) < lifetime }
                 if current.known[key] != nil { return nil }
+                if let stuck = current.underWay, Date().timeIntervalSince(stuck.since) > stuckAfter {
+                    current.queue = newQueue()
+                    current.underWay = nil
+                    // The ones waiting behind it never start there.
+                    current.running = current.running.filter { $0.key == stuck.key }
+                }
                 if let group = current.running[key] { return group }
                 let group = DispatchGroup()
                 group.enter()
                 current.running[key] = group
-                if let since = current.underWay?.since, Date().timeIntervalSince(since) > stuckAfter {
-                    current.queue = newQueue()
-                    current.underWay = nil
-                }
                 current.queue.async {
                     let isWanted = state.withLock { current in
                         if current.latest != key { current.running[key] = nil } else { current.underWay = (key, Date()) }

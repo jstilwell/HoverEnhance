@@ -86,8 +86,10 @@ struct MediaMetadata: Sendable, Equatable {
         case "fLaC", "OggS", "caff":
             return true
         default:
-            // An MP4 has tags of its own, and those letters in it are only chance.
-            guard opening.dropFirst(4).prefix(4) != Data("ftyp".utf8) else { return true }
+            // A movie has tags of its own, and those letters in it are only chance. Older ones don't start with
+            // their type, but macOS looks for an MP3's tag only in a file not named as a movie.
+            guard opening.dropFirst(4).prefix(4) != Data("ftyp".utf8), !["mov", "qt", "mp4", "m4v"].contains(url.pathExtension.lowercased())
+            else { return true }
             var from = 0
             while let found = opening.range(of: Data("ID3".utf8), in: from ..< opening.count) {
                 // Version 1 went by "TAG"; anything later is read as a tag, and only the first is.

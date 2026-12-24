@@ -302,8 +302,9 @@ struct FileDetails: Sendable, Equatable {
             let next = "\(path)/\(step)"
             guard isNamedOnThisMac(next) else { return false }
             var info = stat()
-            // Nothing there, or nothing this app may see: there's nothing to read either.
-            guard lstat(next, &info) == 0 else { return true }
+            // Nothing there, or nothing this app may see: there's nothing to read either. Any other failure,
+            // such as a path too long to ask about, may still be one macOS can follow.
+            guard lstat(next, &info) == 0 else { return [ENOENT, ENOTDIR, EACCES, EPERM].contains(errno) }
             if info.st_mode & S_IFMT == S_IFLNK {
                 links += 1
                 guard links <= 32, let target = try? FileManager.default.destinationOfSymbolicLink(atPath: next) else { return false }
@@ -319,7 +320,8 @@ struct FileDetails: Sendable, Equatable {
     /// Told by name alone: even asking about something in these can mount the server it names. macOS also
     /// takes a prefix like "/.nofollow" off a path, whatever comes after it.
     private static func isNamedOnThisMac(_ path: String) -> Bool {
-        var parts = path.lowercased().split(separator: "/")
+        // Uppercase first, which also turns letters such as "ſ" into the ones the disk takes them for.
+        var parts = path.uppercased().lowercased().split(separator: "/")
         if parts.starts(with: ["system", "volumes", "data"]) { parts.removeFirst(3) }
         guard let first = parts.first else { return true }
         return !["net", "home", "network"].contains(first) && !first.hasPrefix(".")
@@ -334,8 +336,15 @@ struct FileDetails: Sendable, Equatable {
             let folder = bundle.appending(path: place)
             guard mayFollow(folder, from: bundle) else { return false }
             guard manager.fileExists(atPath: folder.path(percentEncoded: false)) else { continue }
-            guard let items = try? manager.contentsOfDirectory(at: folder.resolvingSymlinksInPath(), includingPropertiesForKeys: [.fileResourceTypeKey])
-            else { return false }
+            let items: [URL]
+            do {
+                items = try manager.contentsOfDirectory(at: folder.resolvingSymlinksInPath(), includingPropertiesForKeys: [.fileResourceTypeKey])
+            } catch {
+                // macOS keeping a folder such as Downloads from this app keeps everything in it too. One whose
+                // own permissions hide its list may still have files that open.
+                guard ((error as NSError).userInfo[NSUnderlyingErrorKey] as? NSError)?.code == Int(EPERM) else { return false }
+                continue
+            }
             for item in items {
                 switch (try? item.resourceValues(forKeys: [.fileResourceTypeKey]))?.fileResourceType {
                 case .regular, .directory: continue
