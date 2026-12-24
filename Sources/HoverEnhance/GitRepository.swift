@@ -24,9 +24,24 @@ struct GitRepository: Sendable, Equatable {
 
     /// Worktrees keep their own HEAD but share the main repository's config.
     private static func commonDirectory(of gitDirectory: URL) -> URL {
-        text(at: gitDirectory.appending(path: "commondir")).map {
-            URL(filePath: $0.trimmingCharacters(in: .whitespacesAndNewlines), directoryHint: .isDirectory, relativeTo: gitDirectory).standardized
-        } ?? gitDirectory
+        guard let text = text(at: gitDirectory.appending(path: "commondir")) else { return gitDirectory }
+        let common = URL(filePath: text.trimmingCharacters(in: .whitespacesAndNewlines), directoryHint: .isDirectory, relativeTo: gitDirectory).standardized
+        return mayFollow(common, from: gitDirectory) ? common : gitDirectory
+    }
+
+    /// Whether a path named by a file in `folder` may be read. A downloaded folder can name any path, so one
+    /// on this Mac can't send HoverEnhance to a server: a network volume, or a folder that mounts one when
+    /// it's opened.
+    static func mayFollow(_ url: URL, from folder: URL) -> Bool {
+        isOnThisMac(url) || !isOnThisMac(folder)
+    }
+
+    private static func isOnThisMac(_ url: URL) -> Bool {
+        var parts = url.standardizedFileURL.pathComponents.map { $0.lowercased() }
+        if parts.starts(with: ["/", "system", "volumes", "data"]) { parts.removeSubrange(1 ... 3) }
+        // Told by name alone: even asking about something in these can mount the server it names.
+        if parts.count > 1, ["net", "home", "network"].contains(parts[1]) { return false }
+        return (try? url.resourceValues(forKeys: [.volumeIsLocalKey]))?.volumeIsLocal ?? true
     }
 
     /// `.git` is a folder, or for worktrees and submodules a file naming the real one. Either way the Git
@@ -39,7 +54,8 @@ struct GitRepository: Sendable, Equatable {
         if isFolder.boolValue { return folder.appending(path: ".git", directoryHint: .isDirectory) }
         guard let text = text(at: dotGit), text.hasPrefix("gitdir:") else { return nil }
         let path = text.dropFirst("gitdir:".count).trimmingCharacters(in: .whitespacesAndNewlines)
-        return URL(filePath: path, directoryHint: .isDirectory, relativeTo: folder).standardized
+        let directory = URL(filePath: path, directoryHint: .isDirectory, relativeTo: folder).standardized
+        return mayFollow(directory, from: folder) ? directory : nil
     }
 
     /// The start of a small file. A repository can come from anywhere, and these files are never large in

@@ -46,6 +46,8 @@ actor MediaFetcher {
         // A spinner is up while a lookup runs; the defaults would leave it there a minute or more.
         configuration.timeoutIntervalForRequest = 10
         configuration.timeoutIntervalForResource = 20
+        // Answers are kept in memory, above; on disk they'd be a record of what was hovered.
+        configuration.urlCache = nil
         return configuration
     }
 

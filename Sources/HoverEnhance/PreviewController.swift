@@ -38,6 +38,8 @@ final class PreviewController {
     private var lastScrollHandled = Date.distantPast
     /// A menu bar item clicked opens its own menu, and its popup stays away until that closes.
     private var menuBarClicks = MenuBarClicks()
+    /// Esc closed a preview, without the key reaching anything else that listens for it.
+    var onEscape: (() -> Void)?
 
     private struct Target: Equatable {
         let source: MediaSource
@@ -56,7 +58,9 @@ final class PreviewController {
         scrollTap.handler = { [weak self] event in ScrollInput(event).map { self?.scroll($0) ?? false } ?? false }
         panel.onBarAction = { [weak self] action in self?.perform(action) }
         shortcutTap.handler = { [weak self] event in
-            guard let key = NSEvent(cgEvent: event), let shortcut = PreviewShortcut.matching(key, in: AppSettings.shared.previewShortcuts) else { return false }
+            guard let key = NSEvent(cgEvent: event) else { return false }
+            if Self.isPlainEscape(keyCode: key.keyCode, modifiers: key.modifierFlags) { return self?.escapePressed() ?? false }
+            guard let shortcut = PreviewShortcut.matching(key, in: AppSettings.shared.previewShortcuts) else { return false }
             return self?.perform(shortcut, isRepeat: event.getIntegerValueField(.keyboardEventAutorepeat) != 0) ?? false
         }
         playback.onVolumeChange = { [weak self] level, muted in self?.panel.updateVolume(level: level, muted: muted) }
@@ -174,7 +178,9 @@ final class PreviewController {
             guard !Task.isCancelled, let self, self.target == target, showing == nil else { return }
             panel.showLoading(anchor: target.anchor, item: target.item)
         }
-        // Cancelled with the hover, not only when `load` returns: some loads finish their slow part regardless.
+        // Cancelled when `load` returns, or one with nothing to show would leave a spinner up after it, and
+        // with the hover too: some loads finish their slow part regardless.
+        defer { indicator.cancel() }
         return await withTaskCancellationHandler { await load() } onCancel: { indicator.cancel() }
     }
 
@@ -216,6 +222,20 @@ final class PreviewController {
         dismiss()
     }
 
+    /// Esc with a preview up closes it and nothing else: swallowed, it doesn't also leave full screen or close
+    /// a dialog in the app underneath. A menu bar item's menu that may be open needs it more.
+    private func escapePressed() -> Bool {
+        guard showing != nil, !menuBarClicks.mayHaveMenuOpen else { return false }
+        dismiss()
+        onEscape?()
+        return true
+    }
+
+    /// Esc by itself, not part of a combination such as ⌥⌘Esc, which is the system's.
+    nonisolated static func isPlainEscape(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) -> Bool {
+        keyCode == 53 && modifiers.isDisjoint(with: [.command, .option, .control, .shift])
+    }
+
     /// Whether a key press could matter: Esc closes a preview, other keys close a file card, and Esc,
     /// Return, and Enter close a menu bar item's menu.
     var wantsKeys: Bool { target != nil || menuBarClicks.mayHaveMenuOpen }
@@ -230,6 +250,8 @@ final class PreviewController {
     func dismiss() {
         if target != nil { log.debug("preview dismissed by click") }
         task?.cancel()
+        prefetching?.task.cancel()
+        prefetching = nil
         hidePanel()
     }
 
@@ -597,7 +619,8 @@ final class PreviewController {
         showing = shownAs ?? media.items[position]
         if case .image = media.items[position] {} else { shownImage = nil }
         scrollTap.isEnabled = true
-        shortcutTap.isEnabled = !(showing.map(Self.actions) ?? []).isEmpty
+        // For Esc, whatever is showing, and for copying and saving what can be.
+        shortcutTap.isEnabled = true
         // Images and videos from the web get buttons too; a card's link is copied with the key alone.
         // An image over the size limit shows Load Anyway instead, with nothing to copy yet.
         let isImageCard = if case .image = showing, shownImage == nil { true } else { false }

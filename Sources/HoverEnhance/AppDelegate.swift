@@ -68,6 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         monitor.onClick = { [weak self] point in self?.preview.clicked(at: point) }
         monitor.onModifiersChanged = { [weak self] flags in self?.modifiersChanged(flags) }
         monitor.onKeyDown = { [weak self] keyCode in self?.preview.keyPressed(keyCode) }
+        preview.onEscape = { [weak self] in self?.monitor.stopLookingAgain() }
         monitor.wantsKeys = { [weak self] in self?.preview.wantsKeys ?? false }
         monitor.policy = { AppSettings.shared.inspectionPolicy }
         // The inspector shows every look; a preview only needs the ones that could change it.
