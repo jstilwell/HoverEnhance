@@ -2,6 +2,27 @@
 
 All notable changes to this project will be documented in this file.
 
+## 0.11.4 - 12-24-2026
+
+### Changed
+
+- Esc with a preview up closes only the preview: the app underneath no longer gets the key too, which could leave full screen or close a dialog.
+- A huge image no longer holds up the previews after it, and one you've already moved away from isn't decoded.
+- The pages HoverEnhance loads out of sight, for Reddit galleries and some Letterboxd cards, no longer run other companies' ad and tracking scripts, and can't use WebRTC or AirPlay.
+- Site lookups are no longer saved to disk, and Clear beside Website data in Settings removes any that earlier versions saved.
+- Updated Sparkle, which installs updates, to 2.11.1.
+
+### Fixed
+
+- The loading spinner no longer gets stuck when there turns out to be nothing to preview.
+- A click just before a preview would have appeared no longer brings it up afterwards.
+- Closing an album's preview with a click or Esc stops the next photo's download.
+- An audio file that claims an impossible sample rate no longer risks crashing the app when its Finder card shows.
+- Finder cards show characters that hide or reverse text as codes in every detail, such as who signed an app, not only in names and paths.
+- Resting on a specially made folder in Finder no longer reaches out to a server its Git files name.
+- Cookies from a site whose name only ends like Reddit's or Letterboxd's are no longer shared with lookups.
+- A download cancelled at the moment it starts no longer leaves its preview waiting.
+
 ## 0.11.3 - 12-14-2026
 
 ### Changed
