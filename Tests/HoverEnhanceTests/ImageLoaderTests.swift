@@ -86,9 +86,9 @@ struct ImageDecoderTests {
         #expect(decodedWidth(decoded) == 500)
     }
 
-    @Test func rejectsAnSVGTooLargeToDraw() {
-        // ImageIO can't read SVG, and NSImage takes its size from the file.
-        let svg = Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="4000000000" height="4000000000" viewBox="0 0 10 10"/>"#.utf8)
+    @Test func leavesDrawingsAlone() {
+        // A drawing a kilobyte long can take minutes to draw, and NSImage would draw it on the main thread.
+        let svg = Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><rect width="40" height="30"/></svg>"#.utf8)
         #expect(ImageDecoder.decode(svg, from: URL(string: "https://example.com/a.svg")!, maxPixelSize: 500) == nil)
     }
 
@@ -160,6 +160,10 @@ final class StubImageServer: URLProtocol, @unchecked Sendable {
         var body = Self.png
         if body.count < size { body.append(Data(count: size - body.count)) }
         var headers = ["Content-Type": "image/png"]
+        if items.contains(where: { $0.name == "html" }) {
+            body = Data("<html><body>File:Cat.jpg</body></html>".utf8)
+            headers["Content-Type"] = "text/html"
+        }
         if let cookie = items.first(where: { $0.name == "cookie" })?.value { headers["Set-Cookie"] = "id=\(cookie); Path=/" }
         if items.first(where: { $0.name == "declare" })?.value != "0" {
             headers["Content-Length"] = items.first { $0.name == "claim" }?.value ?? "\(body.count)"
@@ -233,6 +237,17 @@ struct ImageSizeLimitTests {
             }
         }
         #expect(StubImageServer.requests(for: missing) == 1)
+    }
+
+    @Test func aPageInPlaceOfAnImageIsntAskedForAgainRightAway() async {
+        let loader = ImageLoader(configuration: StubImageServer.configuration())
+        let page = URL(string: "https://stub.test/page-\(UUID().uuidString).jpg?html=1")!
+        for _ in 0..<2 {
+            guard case .loaded = await loader.load([page, StubImageServer.url(size: 1_000)], page: nil, maxPixelSize: 500, byteLimit: nil) else {
+                Issue.record("expected the second candidate to load"); return
+            }
+        }
+        #expect(StubImageServer.requests(for: page) == 1)
     }
 
     @Test func theLoaderOffersTheLargeImageAndLoadsItWhenAsked() async throws {

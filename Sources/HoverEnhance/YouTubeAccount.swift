@@ -110,10 +110,14 @@ final class YouTubeAccount {
         guard status == .signedIn, access != .checking else { return }
         access = .checking
         do {
-            accountName = try await YouTubeAPI.myChannelTitle(token: accessToken())
+            let name = try await YouTubeAPI.myChannelTitle(token: accessToken())
+            // Signed out meanwhile: that answer is about an account that's gone.
+            guard access == .checking else { return }
+            accountName = name
             UserDefaults.standard.set(accountName, forKey: Key.accountName)
             access = .working
         } catch {
+            guard access == .checking else { return }
             let failure = error as? YouTubeAPI.Failure
             let fix = failure?.isAPIDisabled == true ? (failure?.activationURL ?? YouTubeAPI.consoleURL) : nil
             access = .failing(message: error.localizedDescription, fix: fix)
@@ -136,9 +140,11 @@ final class YouTubeAccount {
         let (id, secret) = (trimmedID, trimmedSecret)
         let refresh = Task { try await GoogleOAuth.refresh(refreshToken, clientID: id, secret: secret) }
         refreshing = refresh
-        defer { refreshing = nil }
+        defer { if refreshing == refresh { refreshing = nil } }
         do {
             let fresh = try await refresh.value
+            // Signed out meanwhile; `forget` let go of this refresh.
+            guard refreshing == refresh else { throw CancellationError() }
             tokens = fresh
             return fresh.accessToken
         } catch GoogleOAuth.Failure.google(code: "invalid_grant", _) {
@@ -154,6 +160,7 @@ final class YouTubeAccount {
         // delete is no use to anyone.
         try? Keychain.set(nil, for: Key.refreshToken)
         tokens = nil
+        refreshing = nil
         Subscription.forgetKnown()
         status = .signedOut
         access = .unknown

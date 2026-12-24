@@ -67,10 +67,12 @@ struct Embed: Sendable, Hashable {
             default: return nil
             }
         case "vimeo.com", "www.vimeo.com", "player.vimeo.com":
-            // vimeo.com/<id>[/<hash>], vimeo.com/channels/<name>/<id>, player.vimeo.com/video/<id>, and
-            // vimeo.com/showcase/<showcase>/video/<id>, whose first number is the showcase's.
-            let afterVideo = parts.firstIndex(of: "video").map { $0 + 1 }.flatMap { parts.indices.contains($0) && SiteLinks.isNumericID(parts[$0]) ? $0 : nil }
-            guard let index = afterVideo ?? parts.firstIndex(where: SiteLinks.isNumericID) else { return nil }
+            // vimeo.com/<id>[/<hash>], vimeo.com/channels/<name>/<id>, vimeo.com/<user>/review/<id>/<hash>,
+            // player.vimeo.com/video/<id>, and vimeo.com/showcase/<showcase>/video/<id>. A number anywhere
+            // else is a showcase's, an album's, or an event's.
+            let named = parts.firstIndex { ["video", "videos", "review"].contains($0) }.map { $0 + 1 }
+            let index = named ?? (["channels", "ondemand"].contains(parts.first) ? 2 : 0)
+            guard parts.indices.contains(index), SiteLinks.isNumericID(parts[index]) else { return nil }
             let hash = parts.indices.contains(index + 1) ? parts[index + 1] : query.first { $0.name == "h" }?.value
             return Embed(site: .vimeo, id: parts[index], start: start, hash: hash.flatMap(slug))
         case "tiktok.com", "www.tiktok.com", "m.tiktok.com":

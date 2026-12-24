@@ -45,6 +45,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installMainMenu()
+        // Versions before 0.11.4 left answers to lookups here, and requests to YouTube with their tokens.
+        URLCache.shared.removeAllCachedResponses()
         // Updates don't depend on Accessibility, so a release that needs fixing can still be replaced.
         Updates.shared.start()
         access.onChange = { [weak self] granted in self?.accessChanged(granted) }

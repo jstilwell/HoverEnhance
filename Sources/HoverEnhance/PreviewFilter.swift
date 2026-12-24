@@ -69,6 +69,13 @@ enum MediaSite: String, CaseIterable, Identifiable, Codable, Sendable {
 }
 
 extension MediaSource {
+    /// Whether every address this could load is on a site in Settings → Sites: an image's others are tried
+    /// when its first isn't there.
+    var isOnlyFromKnownSites: Bool {
+        if case .images(let urls) = self { return urls.allSatisfy { $0.host().flatMap(MediaSite.init(host:)) != nil } }
+        return site != nil
+    }
+
     /// The site this comes from, or nil for images and videos anywhere else.
     var site: MediaSite? {
         switch self {
@@ -173,7 +180,7 @@ struct OtherAppsPolicy: Sendable, Equatable {
         }
         if app == .browser { return true }
         guard enabled, !(skipsEmail && app == .email) else { return false }
-        if knownSitesOnly, source.site == nil { return false }
+        if knownSitesOnly, !source.isOnlyFromKnownSites { return false }
         return !needsKey || keyHeld
     }
 }

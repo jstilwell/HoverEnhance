@@ -799,7 +799,7 @@ struct AdvancedSettingsView: View {
             } header: {
                 Text("Storage")
             } footer: {
-                Footnote("Website data is cookies and saved answers from sites HoverEnhance looks things up on, such as the cookie Reddit sets after its browser check.")
+                Footnote("Website data is cookies from pages HoverEnhance loads, such as the one Reddit sets after its browser check.")
             }
             Section("Troubleshooting") {
                 Toggle(isOn: $settings.showsInspector) {

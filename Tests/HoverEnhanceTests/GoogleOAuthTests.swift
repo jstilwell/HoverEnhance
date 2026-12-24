@@ -2,6 +2,13 @@ import Foundation
 import Testing
 @testable import HoverEnhance
 
+struct AccountSessionTests {
+    @Test func accountRequestsArentSavedToDisk() {
+        // A cached request holds the access token and which channel was hovered.
+        #expect(GoogleOAuth.session.configuration.urlCache == nil)
+    }
+}
+
 struct GoogleOAuthTests {
     @Test func pkceMatchesTheRFCExample() {
         // RFC 7636, appendix B.

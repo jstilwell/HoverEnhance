@@ -291,7 +291,7 @@ final class StubAPIServer: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         guard let url = request.url else { return }
         Self.counts.withLock { $0[url.path(), default: 0] += 1 }
-        let status = url.path().contains("nothing") ? 200 : url.path().contains("notfound") ? 404 : 503
+        let status = url.path().contains("nothing") ? 200 : url.path().contains("notfound") ? 404 : url.path().contains("deleted") ? 410 : 503
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil)!,
                             cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data("{}".utf8))
@@ -335,6 +335,9 @@ struct MediaFetcherTests {
         // As for a deleted video: no "Couldn't load" for that either.
         let fetcher = MediaFetcher(configuration: StubAPIServer.configuration())
         #expect(await fetcher.lookUp(.streamable(id: "notfound\(UUID().uuidString.prefix(8))")) == .nothing)
+        #expect(await fetcher.lookUp(.streamable(id: "deleted\(UUID().uuidString.prefix(8))")) == .nothing)
+        // GitHub answers 410 for a deleted issue.
+        #expect(await fetcher.lookUp(.github(GitHub.ref(fromLink: URL(string: "https://github.com/deleted/r/issues/1")!)!)) == .nothing)
     }
 
     @Test func aSiteThatAnswersWithNothingIsntAFailure() async {
@@ -348,6 +351,8 @@ struct MediaFetcherTests {
 final class RedgifsStub: URLProtocol, @unchecked Sendable {
     private static let tokens = OSAllocatedUnfairLock(initialState: 0)
     static var tokensIssued: Int { tokens.withLock { $0 } }
+    private static let galleries = OSAllocatedUnfairLock(initialState: 0)
+    static var galleriesAskedFor: Int { galleries.withLock { $0 } }
 
     static func configuration() -> URLSessionConfiguration {
         let configuration = URLSessionConfiguration.ephemeral
@@ -365,6 +370,13 @@ final class RedgifsStub: URLProtocol, @unchecked Sendable {
         if url.path() == "/v2/auth/temporary" {
             let issued = Self.tokens.withLock { $0 += 1; return $0 }
             (status, body) = (200, #"{"token": "t\#(issued)"}"#)
+        } else if url.path().contains("notfound") {
+            (status, body) = (404, "{}")
+        } else if url.path().hasPrefix("/v2/gallery/") {
+            Self.galleries.withLock { $0 += 1 }
+            (status, body) = (503, "{}")
+        } else if url.path().contains("ingallery") {
+            (status, body) = (200, #"{"gif": {"type": 2, "gallery": "a1", "urls": {"hd": "https://media.redgifs.com/A.jpg"}}}"#)
         } else if request.value(forHTTPHeaderField: "Authorization") == "Bearer t2" {
             (status, body) = (200, #"{"gif": {"type": 1, "urls": {"hd": "https://media.redgifs.com/A.mp4"}}}"#)
         } else {
@@ -385,5 +397,15 @@ struct RedgifsFetcherTests {
         // A token that works is kept.
         #expect(await fetcher.lookUp(.redgifs(id: "b")) != .failed)
         #expect(RedgifsStub.tokensIssued == 2)
+        // A video that was taken down is nothing to show, not a failure.
+        #expect(await fetcher.lookUp(.redgifs(id: "notfound")) == .nothing)
+
+        // A gallery that doesn't answer leaves the one image, but not for the next half hour. Here, since the
+        // stub counts its tokens across tests.
+        let another = MediaFetcher(configuration: RedgifsStub.configuration(), failLifetime: 0)
+        for _ in 0..<2 {
+            guard case .found = await another.lookUp(.redgifs(id: "ingallery")) else { Issue.record("expected the image"); return }
+        }
+        #expect(RedgifsStub.galleriesAskedFor == 2)
     }
 }

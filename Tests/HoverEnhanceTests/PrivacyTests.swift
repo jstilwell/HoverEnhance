@@ -58,6 +58,12 @@ struct OtherAppsPolicyTests {
         #expect(!careful.allows(reddit, in: .other, keyHeld: false))
         #expect(careful.allows(reddit, in: .other, keyHeld: true))
 
+        // Every address, since the later ones are asked for when the first isn't there.
+        let known = URL(string: "https://i.redd.it/gone.jpg")!, tracker = URL(string: "https://tracker.example/pixel.png")!
+        let policy = OtherAppsPolicy(enabled: true)
+        #expect(!policy.allows(.images([known, tracker]), in: .other, keyHeld: false))
+        #expect(policy.allows(.images([known, URL(string: "https://preview.redd.it/gone.jpg")!]), in: .other, keyHeld: false))
+
         let open = OtherAppsPolicy(enabled: true, skipsEmail: false, knownSitesOnly: false, needsKey: false)
         #expect(open.allows(image, in: .email, keyHeld: false))
     }

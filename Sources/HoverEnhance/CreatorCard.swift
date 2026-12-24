@@ -177,6 +177,8 @@ private struct SubscribeButton: View {
     let subscription: Subscription
     /// Unsubscribing takes a second click, as on YouTube, which asks first.
     @State private var confirming = false
+    /// Goes back to Subscribed when the second click doesn't come.
+    @State private var timer: Task<Void, Never>?
 
     var body: some View {
         Group {
@@ -201,6 +203,7 @@ private struct SubscribeButton: View {
             case .subscribed:
                 if confirming {
                     Button("Unsubscribe") {
+                        timer?.cancel()
                         confirming = false
                         Task { await subscription.toggle() }
                     }
@@ -208,8 +211,8 @@ private struct SubscribeButton: View {
                 } else {
                     Button {
                         confirming = true
-                        Task {
-                            try? await Task.sleep(for: .seconds(4))
+                        timer = Task {
+                            guard (try? await Task.sleep(for: .seconds(4))) != nil else { return }
                             confirming = false
                         }
                     } label: {
