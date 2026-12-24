@@ -325,20 +325,25 @@ struct FileDetails: Sendable, Equatable {
         return !["net", "home", "network"].contains(first) && !first.hasPrefix(".")
     }
 
-    /// Whether every file macOS may take for a bundle's program, where there is one, is a plain file. With
-    /// no name in its Info.plist, macOS falls back to an older key, and then to the bundle's own name.
+    /// Whether every file macOS may take for a bundle's Info.plist or program, where there is one, is a
+    /// plain file. With no name in its Info.plist, macOS falls back to an older key, and then to the
+    /// bundle's own name.
     static func hasReadableProgram(_ bundle: URL) -> Bool {
+        func isReadable(_ path: String) -> Bool {
+            let file = bundle.appending(path: path)
+            guard mayFollow(file, from: bundle) else { return false }
+            var isFolder: ObjCBool = false
+            return !FileManager.default.fileExists(atPath: file.path(percentEncoded: false), isDirectory: &isFolder)
+                || isFolder.boolValue || isRegularFile(file)
+        }
+        // The Info.plist itself first, in each place macOS looks for one.
+        let homes = ["Contents", "Resources", "Versions/Current/Resources", "Support Files", "."]
+        guard homes.allSatisfy({ isReadable("\($0)/Info.plist") && isReadable("\($0)/Info-macos.plist") }) else { return false }
         let info = CFBundleCopyInfoDictionaryInDirectory(bundle as CFURL) as? [String: Any] ?? [:]
         let names = [info[kCFBundleExecutableKey as String] as? String, info["NSExecutable"] as? String, bundle.deletingPathExtension().lastPathComponent]
         // A Mac bundle keeps it in Contents/MacOS, an old one in Versions, and an iOS-style one at the top.
-        let places = ["Contents/MacOS", "Versions/Current", ""].map { $0.isEmpty ? bundle : bundle.appending(path: $0) }
         return names.compactMap { $0 }.allSatisfy { name in
-            !name.contains("/") && places.map { $0.appending(path: name) }.allSatisfy { program in
-                guard mayFollow(program, from: bundle) else { return false }
-                var isFolder: ObjCBool = false
-                return !FileManager.default.fileExists(atPath: program.path(percentEncoded: false), isDirectory: &isFolder)
-                    || isFolder.boolValue || isRegularFile(program)
-            }
+            !name.contains("/") && ["Contents/MacOS", "Versions/Current", "."].allSatisfy { isReadable("\($0)/\(name)") }
         }
     }
 

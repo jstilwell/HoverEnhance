@@ -56,24 +56,26 @@ struct MediaMetadata: Sendable, Equatable {
             guard (try? file.seek(toOffset: offset)) != nil else { return Data() }
             return (try? file.read(upToCount: count)) ?? Data()
         }
-        guard let start = id3Start({ read($0, at: $1) }), let size = id3Size(read(10, at: start)) else { return true }
-        return size <= largestID3Tag && id3Frames(read(10 + size, at: start)) <= mostID3Frames
-    }
-
-    /// Where a file's ID3 tag starts: at the beginning, or in an AIFF or WAV in a chunk of its own.
-    private static func id3Start(_ read: (Int, UInt64) -> Data) -> UInt64? {
-        let form = String(decoding: read(4, 0), as: UTF8.self)
-        guard form == "FORM" || form == "RIFF" else { return 0 }
-        var offset: UInt64 = 12
-        // More chunks than any real file has.
-        for _ in 0 ..< 1000 {
-            let header = [UInt8](read(8, offset))
-            guard header.count == 8 else { return nil }
-            if String(decoding: header[..<4], as: UTF8.self).uppercased() == "ID3 " { return offset + 8 }
-            let size = (form == "FORM" ? Array(header[4...]) : header[4...].reversed()).reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
-            offset += 8 + size + size % 2
+        var start: UInt64 = 0
+        let form = String(decoding: read(4, at: 0), as: UTF8.self)
+        if ["FORM", "RIFF"].contains(form) {
+            // An AIFF or WAV has its tag in a chunk of its own, of which only the first is read.
+            start = 12
+            var chunks = 0
+            while true {
+                let header = [UInt8](read(8, at: start))
+                guard header.count == 8 else { return true }
+                start += 8
+                if String(decoding: header[..<4], as: UTF8.self).uppercased() == "ID3 " { break }
+                // More than any real file has: a tag hidden behind them isn't worth looking for, or reading.
+                chunks += 1
+                guard chunks < 1000 else { return false }
+                let size = (form == "FORM" ? Array(header[4...]) : header[4...].reversed()).reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
+                start += size + size % 2
+            }
         }
-        return nil
+        guard let size = id3Size(read(10, at: start)) else { return true }
+        return size <= largestID3Tag && id3Frames(read(10 + size, at: start)) <= mostID3Frames
     }
 
     /// How many frames an ID3 tag holds. Taggers disagree about how sizes are written and where frames start,
@@ -97,11 +99,11 @@ struct MediaMetadata: Sendable, Equatable {
         if raw[5] & 0x80 != 0 {
             plain = []
             plain.reserveCapacity(raw.count)
-            for byte in raw where !(byte == 0 && plain.last == 0xFF && plain.count > 10) { plain.append(byte) }
+            for (index, byte) in raw.enumerated() where index <= 10 || byte != 0 || raw[index - 1] != 0xFF { plain.append(byte) }
         }
         return [raw, plain].flatMap { bytes -> [Int] in
             var starts = [10]
-            if raw[5] & 0x40 != 0, !isOld {
+            if raw[5] & 0x40 != 0, !isOld, bytes.count >= 14 {
                 // An extended header comes first, whose size counts itself in version 4 and not in 3.
                 let sizes = [7, 8].map { bits in bytes[10 ..< 14].reduce(0) { $0 << bits | Int($1) } }
                 starts += sizes.flatMap { [10 + $0, 14 + $0] }

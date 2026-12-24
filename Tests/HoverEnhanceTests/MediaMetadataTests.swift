@@ -60,6 +60,15 @@ struct MediaMetadataTests {
         #expect(MediaMetadata.id3Frames(tag(2_000, version: 4, flags: 0x40, extra: syncsafe(6) + Data([1, 0]))) > MediaMetadata.mostID3Frames)
         #expect(MediaMetadata.id3Frames(tag(2_000, version: 3, flags: 0x40, extra: bigEndian(6) + Data(count: 6))) > MediaMetadata.mostID3Frames)
 
+        // One zero comes out after each 0xFF, and a tag that's little else is still read within its end.
+        for body in [Data(repeating: 0, count: 30), Data([0xFF] + Array(repeating: 0, count: 29)), Data((0..<15).flatMap { _ in [0xFF, 0] as [UInt8] })] {
+            for flags: UInt8 in [0x80, 0xC0] {
+                #expect(MediaMetadata.id3Frames(Data("ID3".utf8) + Data([4, 0, flags]) + syncsafe(body.count) + body) <= 3)
+            }
+        }
+        let padded = (0..<2_000).reduce(into: Data()) { data, _ in data += Data("PRIV".utf8) + syncsafe(3) + Data([0, 0, 0xFF, 0, 0, 1]) }
+        #expect(MediaMetadata.id3Frames(Data("ID3".utf8) + Data([4, 0, 0x80]) + syncsafe(padded.count) + padded) > MediaMetadata.mostID3Frames)
+
         let folder = FileManager.default.temporaryDirectory.appending(path: "HoverEnhanceTests-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -82,6 +91,9 @@ struct MediaMetadataTests {
             #expect(try readsTags(file(tag(40))), "\(kind)")
             #expect(try !readsTags(file(tag(2_000))), "\(kind)")
             #expect(try !readsTags(file(huge)), "\(kind)")
+            // Behind more chunks than any real file has, it isn't looked for, and so not read.
+            let many = (0..<1_100).reduce(into: Data()) { data, _ in data += chunk("JUNK", Data()) }
+            #expect(try !readsTags(chunk(form, Data(kind.utf8) + many + chunk(name, tag(2_000)))), "\(kind)")
         }
     }
 

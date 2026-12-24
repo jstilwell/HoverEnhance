@@ -82,6 +82,19 @@ struct FileDetailsTests {
         try info("<key>CFBundleExecutable</key><string>Linked</string>")
         try FileManager.default.createSymbolicLink(atPath: bundle.appending(path: "Contents/MacOS/Linked").path(percentEncoded: false), withDestinationPath: "/net/server/program")
         #expect(!FileDetails.hasReadableProgram(bundle))
+        // Nor is what names it, wherever macOS looks for that.
+        let plist = bundle.appending(path: "Contents/Info.plist")
+        try FileManager.default.removeItem(at: plist)
+        try FileManager.default.createSymbolicLink(atPath: plist.path(percentEncoded: false), withDestinationPath: "/net/server/Info.plist")
+        #expect(!FileDetails.hasReadableProgram(bundle))
+        try FileManager.default.removeItem(at: plist)
+        try FileManager.default.createDirectory(at: bundle.appending(path: "Resources"), withIntermediateDirectories: true)
+        for place in ["Contents", "Resources", ""] {
+            try withNamedPipe("Info.plist", in: bundle.appending(path: place)) { _ in
+                #expect(!FileDetails.hasReadableProgram(bundle), "\(place)")
+            }
+            try FileManager.default.removeItem(at: bundle.appending(path: place).appending(path: "Info.plist"))
+        }
         // A link to a file is read as the file.
         let file = try scratch.file("real.txt")
         let link = scratch.folder.appending(path: "link.txt")

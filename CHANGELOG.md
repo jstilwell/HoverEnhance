@@ -28,7 +28,7 @@ All notable changes to this project will be documented in this file.
 - Finder cards show characters that hide or reverse text as codes in every detail, such as who signed an app, and catch more of them, such as line breaks and ones that take no room.
 - Resting on a specially made folder in Finder no longer reaches out to a server its Git files name or link to.
 - Finder cards show an audio file's real bit rate, instead of one a thousand times too high.
-- An audio file with thousands of tags, or an app missing its main file, no longer freezes Finder cards.
+- An audio file with thousands of tags, or a specially made app, no longer freezes Finder cards.
 - An app changed only in the part another kind of Mac runs no longer passes as its developer's.
 - An app with a file HoverEnhance can't read says "files not checked", instead of "files changed since signing".
 - VoiceOver says where a Finder card's links go, and which app each Quit button is for.

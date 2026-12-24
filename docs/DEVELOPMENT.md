@@ -16,8 +16,8 @@ make release # a notarized DMG and a signed appcast (bin/build-release.sh)
 
 Release builds keep hover details out of the log; debug builds log them for `make log`.
 
-Every pull request, and `main`, is built and tested on GitHub (`.github/workflows/test.yml`), and
-`main` takes only what passed.
+Every pull request, and `main`, is built and tested on GitHub (`.github/workflows/test.yml`). Pull
+requests merge only once that passes.
 
 `Tests/Manual/preview-test.html` has an example, or where to find one, for each preview case.
 
