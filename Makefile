@@ -54,8 +54,11 @@ app: build
 run: app stop
 	open "$(APP)"
 
+# Extra `swift test` flags, such as --no-parallel on a machine with few cores.
+TEST_FLAGS ?=
+
 test:
-	$(SWIFT) test $(PINNED)
+	$(SWIFT) test $(PINNED) $(TEST_FLAGS)
 
 # The parsers against the real sites, which the other tests never ask.
 live:

@@ -43,18 +43,18 @@ private final class Scratch {
         let adHoc = scratch.folder.appending(path: "adhoc")
         try FileManager.default.copyItem(at: URL(filePath: "/usr/bin/true"), to: adHoc)
         #expect(try scratch.run("/usr/bin/codesign", ["--force", "--sign", "-", adHoc.path(percentEncoded: false)]) == 0)
-        #expect(AppBundleInfo.signature(of: adHoc) == "Ad hoc, no developer")
+        #expect(AppBundleInfo.signature(of: adHoc, timeout: 60) == "Ad hoc, no developer")
 
         let unsigned = scratch.folder.appending(path: "unsigned")
         try FileManager.default.copyItem(at: adHoc, to: unsigned)
         #expect(try scratch.run("/usr/bin/codesign", ["--remove-signature", unsigned.path(percentEncoded: false)]) == 0)
-        #expect(AppBundleInfo.signature(of: unsigned) == "Not signed")
+        #expect(AppBundleInfo.signature(of: unsigned, timeout: 60) == "Not signed")
     }
 
     @Test func onlyAppleIssuedCertificatesVouchForTheirName() throws {
         // A tiny program signed with a self-signed certificate named like a Developer ID; see Fixtures/README.md.
         let fake = try #require(Bundle.module.url(forResource: "fake-developer-id", withExtension: nil, subdirectory: "Fixtures/signing"))
-        let signature = try #require(AppBundleInfo.signature(of: fake))
+        let signature = try #require(AppBundleInfo.signature(of: fake, timeout: 60))
         #expect(signature.hasPrefix("Unverified certificate “Developer ID Application: Fake Developer (ABCDE12345)”"), "\(signature)")
     }
 
@@ -72,16 +72,16 @@ private final class Scratch {
             #expect(try scratch.run("/usr/bin/codesign", ["--force", "--sign", "-", app.path(percentEncoded: false)]) == 0)
             return app
         }
-        #expect(AppBundleInfo.signature(of: try app("Intact")) == "Ad hoc, no developer")
+        #expect(AppBundleInfo.signature(of: try app("Intact"), timeout: 60) == "Ad hoc, no developer")
         let changed = try app("Changed")
         try Data("changed".utf8).write(to: changed.appending(path: "Contents/Resources/notes.txt"))
-        #expect(AppBundleInfo.signature(of: changed) == "Ad hoc, no developer · files changed since signing")
+        #expect(AppBundleInfo.signature(of: changed, timeout: 60) == "Ad hoc, no developer · files changed since signing")
 
         // A file that can't be read isn't one that changed.
         let locked = try app("Locked")
         let notes = locked.appending(path: "Contents/Resources/notes.txt").path(percentEncoded: false)
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: notes)
-        #expect(AppBundleInfo.signature(of: locked) == "Ad hoc, no developer · files not checked")
+        #expect(AppBundleInfo.signature(of: locked, timeout: 60) == "Ad hoc, no developer · files not checked")
         try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: notes)
 
         // The Intel half of a program is checked too, though this Mac may not run it. It comes first in /usr/bin/true.
@@ -90,7 +90,7 @@ private final class Scratch {
         try program.seek(toOffset: 16_500)
         try program.write(contentsOf: Data([0xFF]))
         try program.close()
-        #expect(AppBundleInfo.signature(of: half) != "Ad hoc, no developer")
+        #expect(AppBundleInfo.signature(of: half, timeout: 60) != "Ad hoc, no developer")
     }
 
     @Test func aCheckThatNeverEndsDoesntHoldUpTheRest() throws {
@@ -115,7 +115,7 @@ private final class Scratch {
             if writer >= 0 { close(writer) }
         }
         #expect(AppBundleInfo.FileSeals.check(stuck, timeout: 0.3) == nil)
-        #expect(AppBundleInfo.FileSeals.check(good, timeout: 5, stuckAfter: 0.1) == .intact)
+        #expect(AppBundleInfo.FileSeals.check(good, timeout: 60, stuckAfter: 0.1) == .intact)
     }
 
     @Test func appRowsAndASignatureStillLoading() throws {

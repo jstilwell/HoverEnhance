@@ -23,6 +23,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: make test
+      # One at a time: several wait on the disk or a player, and all at once they hold up each other here.
+      - run: make test TEST_FLAGS=--no-parallel
       # The app bundle too, signed ad hoc: no certificate is kept here.
       - run: make app SIGN_ID=-

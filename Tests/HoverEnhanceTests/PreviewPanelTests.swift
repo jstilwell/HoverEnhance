@@ -78,16 +78,14 @@ struct LoadingIndicatorTests {
 
     @Test func aHoverThatEndedGetsNoSpinnerThoughItsLoadGoesOn() async throws {
         let shown = Shown()
-        let load = Task {
-            await PreviewController.withIndicator(after: .milliseconds(50), show: { shown.count += 1 }) {
+        await Task {
+            _ = await PreviewController.withIndicator(after: .milliseconds(20), show: { shown.count += 1 }) {
+                withUnsafeCurrentTask { $0?.cancel() }
                 // Finishes its slow part regardless of being cancelled.
                 await Task.detached { try? await Task.sleep(for: .milliseconds(200)) }.value
                 return false
             }
-        }
-        try await Task.sleep(for: .milliseconds(10))
-        load.cancel()
-        _ = await load.value
+        }.value
         #expect(shown.count == 0)
     }
 }
